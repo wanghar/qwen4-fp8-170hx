@@ -21,6 +21,8 @@ TEMPLATES = [
     ("Init torch distributed begin", re.compile(r"^Init torch distributed begin\.$")),
     ("Init torch distributed ends",  re.compile(r"^Init torch distributed ends\. elapsed=[\d.]+ s, mem usage=[\d.]+ GB$")),
     ("Load weight begin",        re.compile(r"^Load weight begin\. avail mem=[\d.]+ GB$")),
+    # 本项目新增行型（sglang 原版没有）：加载进度每 10% 一行
+    ("Load weight progress",   re.compile(r"^Load weight progress\. pct=\d+%(?:, shards=\d+/\d+)?, elapsed=[\d.]+ s, avail mem=[\d.]+ GB\.$")),
     ("Load weight end",          re.compile(r"^Load weight end\. elapsed=[\d.]+ s, type=\S+, (?:quant=\S+, fmt=\S+, )?avail mem=[\d.]+ GB, mem usage=[\d.]+ GB\.$")),
     ("KV Cache is allocated",    re.compile(r"^KV Cache is allocated\. dtype: \S+, #tokens: [\d,]+, K size: [\d.]+ GB, V size: [\d.]+ GB$")),
     ("Memory pool end",          re.compile(r"^Memory pool end\. avail mem=[\d.]+ GB$")),

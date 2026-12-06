@@ -235,6 +235,12 @@ vLLM 没有对应来源的行（`Mamba Cache is allocated`、DFLASH 专有行）
 
 原始 vLLM 输出完整保留在 `logs/serve.log`，排查时看它。
 
+有**一种行型是本项目新增的、sglang 原版没有**：加载权重期间每 10% 打一行
+`Load weight progress. pct=50%, shards=17/33, elapsed=170.2 s, avail mem=39.1 GB.`，
+保证 56 GiB 权重那 6 分钟里日志不会一片空白（上游 sglang 在 `Load weight begin` 和
+`Load weight end` 之间什么都不打）。其余行型逐字对齐；`scripts/10-log-parity.py` 会把
+这一行标成"参考无此行型"，是有意为之。
+
 两个日志文件**每次启动都会先清空**，因此文件里永远只有本次运行的内容（要留旧日志请先自己拷一份）。
 
 格式自检（需自备一份 sglang 的 launch log 作参考）：

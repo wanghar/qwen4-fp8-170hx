@@ -1,12 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# ===== i18n header (EN) =====
-# vLLM -> sglang-format log translator (stdin: vLLM stdout; stdout: sglang-style lines).
-# Wired up automatically by scripts/04-serve.sh, you normally never run it by hand.
-# ----------------------------------------------------------------------
 """07-sglang-log.py —— 把 vLLM 的输出翻译成与 sglang 完全一致的日志格式
 ====================================================================
-参照样本：sglang --log-level info 的 launch log（字段名与出现顺序逐一对齐）
+参照样本：~/deploy/logs/launch_a100.log（sglang --log-level info）
 
 用法（由 scripts/04-serve.sh 自动串起，不手工调用）：
     vllm serve ... 2>&1 | tee logs/serve.log | 07-sglang-log.py >> logs/launch_qwen4.log
@@ -63,7 +59,7 @@ import urllib.request
 TS = "[%Y-%m-%d %H:%M:%S]"
 HOST = os.environ.get("Q4_LOG_HOST", "127.0.0.1")
 PORT = os.environ.get("Q4_LOG_PORT", "18000")
-MODEL_PATH = os.environ.get("Q4_LOG_MODEL_PATH", "")   # 由 scripts/04-serve.sh 注入
+MODEL_PATH = os.environ.get("Q4_LOG_MODEL_PATH", "/media/hw/数据/models/Qwen4-35B-A3B-FP8")
 SERVED_NAME = os.environ.get("Q4_LOG_NAME", "qwen4-35b-fp8")
 CTX = os.environ.get("Q4_LOG_LEN", "262144")
 CHUNK = os.environ.get("Q4_LOG_CHUNK", "8192")
@@ -187,6 +183,7 @@ class Startup:
         self.t_draft_begin = 0.0
         self.used_draft_begin = 0.0
         self.last_pct = -1.0
+        self.prog_next = 10.0     # 下一个要打进度行的百分比阈值（每 10% 一行）
         self.total_mem_used = 0.0
         self.kv_pool_gb = 0.0
         self.kv_tokens = 0
@@ -311,7 +308,18 @@ def handle_startup(msg: str):
             ST.load_phase = 2
             ST.t_draft_begin = time.time()
             ST.used_draft_begin = gpu_mem()[0]
+            ST.prog_next = 10.0
         ST.last_pct = pct
+        # 权重加载进度行：每跨过 10% 打一行（sglang 原版没有这种行，按机主要求新增）
+        if ST.load_phase in (1, 2) and pct >= ST.prog_next:
+            while pct >= ST.prog_next:
+                ST.prog_next += 10.0
+            t0 = ST.t_target_begin if ST.load_phase == 1 else ST.t_draft_begin
+            _, free = gpu_mem()
+            sh = re.search(r"(\d+)/(\d+)", msg)
+            shard_txt = f", shards={sh.group(1)}/{sh.group(2)}" if sh else ""
+            emit(f"Load weight progress. pct={int(pct)}%{shard_txt}, "
+                 f"elapsed={max(0.0, time.time() - t0):.1f} s, avail mem={free:.2f} GB.")
         return
 
     m = re.search(r"Model loading took ([\d.]+) GiB memory and ([\d.]+) seconds", msg)

@@ -239,6 +239,12 @@ Where each field comes from is documented in the header of `scripts/07-sglang-lo
 
 The raw vLLM output is kept verbatim in `logs/serve.log` — look there when debugging.
 
+One line type is **our addition, not sglang's**: while weights load, `Load weight progress.
+pct=50%, shards=17/33, elapsed=170.2 s, avail mem=39.1 GB.` is printed at every 10 %, so the
+log is never silent for the ~6 minutes a 56 GiB checkpoint takes (upstream sglang prints
+nothing between `Load weight begin` and `Load weight end`). Everything else is byte-compatible;
+`scripts/10-log-parity.py` flags this line as reference-absent on purpose.
+
 Both log files are **truncated at every startup**, so they only ever contain the current run
 (save a copy first if you need to keep an old one).
 
