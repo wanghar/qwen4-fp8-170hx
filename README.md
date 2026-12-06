@@ -297,6 +297,7 @@ qwen4-fp8-170hx/
 │   ├── 07-sglang-log.py      # vLLM -> sglang-format log translator
 │   ├── 09-dashboard.sh       # dashboard start/stop/status
 │   ├── 10-log-parity.py      # field-by-field log format self-check
+│   ├── 11-power-profile.py   # power cap + clock + prefill + TPOT in one table
 │   ├── 99-stop.sh            # stop + wait for VRAM release
 │   └── 98-teardown.sh        # full rollback (stop + delete directory)
 ├── docs/

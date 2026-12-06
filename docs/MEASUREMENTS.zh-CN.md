@@ -42,6 +42,30 @@
 | 137,377 | 10.64 s | 12,909 tok/s |
 | 262,144（外推） | ≈20 s | ≈13k tok/s |
 
+## 3.1 功耗墙 —— 比较任何 tok/s 之前先看这里
+
+CMP 170HX 是 300 W 级被动散热卡，**实际生效的功耗上限**决定 SM 时钟；prefill 是算力型负载，
+所以功耗墙几乎线性地影响 prefill，而 decode 基本不动：
+
+| 功耗上限 | 负载时 SM 时钟 | 降频原因 | Prefill 8k / 32k / 136k | 解码 TPOT |
+|---|---|---|---|---|
+| **250 W**（驱动默认） | 1275–1320 MHz | 无（`0x0`） | 16,261 / 16,043 tok/s | — |
+| **200 W**（`sudo nvidia-smi -pl 200`） | 945–1020 MHz | `0x4` SW Power Cap | **13,168 / 13,635 / 13,087 tok/s** | 5.5 ms ≈ 181 tok/s |
+
+用 `scripts/11-power-profile.py` 测得（每请求随机 nonce，`cached_tokens=0`）。
+吞吐比 1.23× 与时钟比 1.27× 吻合，即算力型负载的线性关系。**报 tok/s 时必须同时报功耗上限和
+当时的时钟**，否则数字不可比。
+
+```bash
+sudo nvidia-smi -pl 200          # 压到 200 W（需要 root，重启后失效）
+sudo nvidia-smi -pl 250          # 恢复默认
+python scripts/11-power-profile.py        # 一张表打印 cap + 时钟 + prefill + TPOT
+python scripts/11-power-profile.py --quick
+```
+
+注意：这张卡的 `nvidia-smi --query-gpu=power.limit` 会谎报 300 W，而 `nvidia-smi -q -d POWER`
+报的是正确的 200 W —— 以 `-q -d POWER`、降频位掩码和实测 `power.draw` 为准，不要信单行查询。
+
 ### ⚠️ prefix cache 会骗人
 
 `vllm bench serve --dataset-name random` 用固定种子生成 token 流，**短提示词是长提示词的前缀**。

@@ -44,6 +44,31 @@ realistic content.
 | 137,377 | 10.64 s | 12,909 tok/s |
 | 262,144 (extrapolated) | ~20 s | ~13k tok/s |
 
+## 3.1 Power cap — read this before comparing any tok/s
+
+The CMP 170HX is a 300 W-class passive card. Its **enforced power limit** is what decides SM clock,
+and prefill is compute-bound, so the limit moves prefill almost linearly while leaving decode alone:
+
+| Power cap | SM clock under load | Throttle reason | Prefill 8k / 32k / 136k | Decode TPOT |
+|---|---|---|---|---|
+| **250 W** (driver default) | 1275–1320 MHz | none (`0x0`) | 16,261 / 16,043 tok/s | — |
+| **200 W** (`sudo nvidia-smi -pl 200`) | 945–1020 MHz | `0x4` SW Power Cap | **13,168 / 13,635 / 13,087 tok/s** | 5.5 ms ≈ 181 tok/s |
+
+Measured with `scripts/11-power-profile.py` (unique nonce per request, `cached_tokens=0`).
+Throughput ratio 1.23x matches the clock ratio 1.27x, i.e. linear as expected for a compute-bound
+phase. **Never publish a tok/s number without the cap and the clock it was measured at.**
+
+```bash
+sudo nvidia-smi -pl 200          # cap it (needs root; lost on reboot)
+sudo nvidia-smi -pl 250          # back to default
+python scripts/11-power-profile.py        # cap + clock + prefill + TPOT in one table
+python scripts/11-power-profile.py --quick
+```
+
+`nvidia-smi --query-gpu=power.limit` has been observed reporting a bogus 300 W on this card while
+`nvidia-smi -q -d POWER` correctly reported 200 W — trust `-q -d POWER`, the throttle-reason bitmask
+and the measured `power.draw`, not the one-line query.
+
 ### The prefix cache will fool you
 
 `vllm bench serve --dataset-name random` uses a seeded token stream in which **shorter prompts are
