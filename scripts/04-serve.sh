@@ -137,6 +137,10 @@ export Q4_LOG_RAW="$LOG"   # 原始输出由翻译器落盘（避免 tee 块缓�
 mkdir -p "$ROOT/run"
 
 # 生成启动脚本：vLLM 原始输出 → tee(raw log) → 翻译成 sglang 格式(launch log)
+# Keep only the current run: truncate previous logs at startup (no more stacked blocks)
+# 只保留本次运行：启动前清空旧日志
+for _lf in "$SLOG" "$LOG"; do [ -e "$_lf" ] && : > "$_lf"; done
+
 CMD="$ROOT/run/serve-cmd.sh"
 {
   echo '#!/usr/bin/env bash'

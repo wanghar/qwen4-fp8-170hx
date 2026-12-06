@@ -239,6 +239,9 @@ Where each field comes from is documented in the header of `scripts/07-sglang-lo
 
 The raw vLLM output is kept verbatim in `logs/serve.log` — look there when debugging.
 
+Both log files are **truncated at every startup**, so they only ever contain the current run
+(save a copy first if you need to keep an old one).
+
 Format check (bring your own sglang launch log as the reference):
 
 ```bash

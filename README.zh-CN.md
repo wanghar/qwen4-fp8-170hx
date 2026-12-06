@@ -235,6 +235,8 @@ vLLM 没有对应来源的行（`Mamba Cache is allocated`、DFLASH 专有行）
 
 原始 vLLM 输出完整保留在 `logs/serve.log`，排查时看它。
 
+两个日志文件**每次启动都会先清空**，因此文件里永远只有本次运行的内容（要留旧日志请先自己拷一份）。
+
 格式自检（需自备一份 sglang 的 launch log 作参考）：
 
 ```bash
