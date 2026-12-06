@@ -8,7 +8,7 @@
 |---|---|
 | GPU | CMP 170HX = GA100，**sm_80**，81920 MiB（已解锁 80G），PCIe Gen3 x16，功耗墙 200~300 W |
 | 驱动 | 615.71.09（CUDA UMD 13.4）；不需要系统 CUDA toolkit（用 venv 里 torch 自带的 cu132 库） |
-| 模型 | Qwen4-35B-A3B-FP8：40 层 = 10 × (3 × Gated DeltaNet → MoE) + 1 × Qwen Sparse Attention |
+| 模型 | Qwen4-35B-A3B-FP8：40 层 = 10 × (3 × Gated DeltaNet → MoE) + 1 × Qwen Sparse Attention；含视觉塔（patch 16、空间合并 2） |
 | 专家 | 256 路由专家，每 token 激活 8 + 1 共享；含 MTP 投机层 |
 | 上下文 | 原生 1,048,576（不需要 YaRN） |
 | 权重 | 33 分片 / 64361 张量 / 56.03 GiB（F8_E4M3 49.82 + BF16 6.19） |
@@ -18,13 +18,15 @@
 ```
 磁盘 56.03 GiB
 ├── ngram(PLE) 表 19.07 GiB ─────────────► 主机内存（pin，不占显存）
-├── vision 权重 0.83 GiB ────────────────► 跳过（--language-model-only）
+├── vision 权重 0.83 GiB ────────────────► VISION=on（默认）时进显存；--language-model-only 跳过
 └── 其余 ~36.1 GiB ─────────────────────► 显存常驻（FP8，1 字节/参数）
-                                            实测 vLLM 报告 36.87 GiB / nvidia-smi 增量 37.08 GiB
-显存预算（--gpu-memory-utilization 0.92 → 72.95 GiB）
-├── 权重              37.08 GiB
-├── KV cache 池       33.36 GiB  → 2,497,752 tokens（fp8_e4m3）
-└── 激活/工作区/图     其余        → 总占用实测 75.8 / 80 GiB
+                                            实测 vLLM 报告：开视觉 37.71 GiB / 纯文本 36.87 GiB
+显存预算（--gpu-memory-utilization 0.92 → 72.95 GiB），开视觉：
+├── 权重              37.71 GiB
+├── KV cache 池       32.48 GiB  → 2,433,139 tokens（fp8_e4m3），262k 下 9.28×
+├── encoder cache     0.06 GiB   → 16,384 图片 token，从 KV 池划出
+└── 激活/工作区/图     其余        → 总占用实测 76,710 / 81,920 MiB
+纯文本档：权重 36.87 GiB，KV 池 33.36 GiB → 2,497,752 tokens，9.53×
 ```
 
 细化到权重类别（GiB）：MoE 专家 30.76、PLE 表 19.07（→主机）、attn/hyperconnection 3.23、
@@ -54,13 +56,29 @@ embed + lm_head 1.89、vision 0.83、shared 0.24。
 - 主机内存不够时可 `ENG_DISK_OFFLOAD=true`：改为按步从权重文件读取，靠页缓存（NTFS 盘上会明显变慢）。
 - `VLLM_USE_THP` / `use_thp` 字段存在，但在本机未启用（默认 false）。
 
+## 4.1 视觉通路与 encoder cache
+
+- 开视觉就是**不加** `--language-model-only`，此时 0.83 GiB 视觉塔算在权重里（总共 37.71 GiB）。
+- 图片 token 数 = `(宽/32) × (高/32)`（patch 16 + 空间合并 2）。256×256 → 64 token，1024×1024 → 1,024，
+  4096×4096 → 16,384。
+- encoder cache 的大小由"单张最大图"决定，并从 KV 预算里扣除：
+  `Encoder cache can hold 16384 tokens of image embeddings across requests (0.06 GiB, taken from the
+  KV cache)`。多张图共用这个额度（两张 256² 合计 128 token）。
+- 启动时 `qwen_vl_triton_warmup.py` 会在网格 `[(1,16,16), (1,16,2), (1,2,16), (1,2,2)]` 上预热位置
+  编码与视觉 rotary kernel，首张图不必等 JIT。
+- MTP 草稿层是纯文本的：`Draft model Qwen4ExpMTP does not support external multimodal embeddings.
+  Embeddings from the target model will not be passed to the drafter; using text-only draft inputs
+  instead.` 投机仍然生效，只是草稿看不到图像 embedding。
+
 ## 5. KV cache 与混合架构
 
-- `--kv-cache-dtype fp8_e4m3` 让 KV 池从 635,075 tokens（bf16）翻到 **2,497,752 tokens**。
+- `--kv-cache-dtype fp8_e4m3` 让 KV 池从 635,075 tokens（bf16，纯文本档）翻到 **2,497,752 tokens**，
+  开视觉则是 **2,433,139 tokens**。
 - vLLM 把 GDN 的 mamba 状态与 attention KV 放进**同一个页池**：
   启动日志会 `Setting attention block size to 2176 tokens` 并 `Padding mamba page size by 2.26%`
   让两者页大小对齐；布局为 BLNHC。
-- 因此 262,144 上下文下并发上限 = 2,497,752 / 262,144 ≈ **9.53×**（面板里 `kv_cache_max_concurrency`）。
+- 因此 262,144 上下文下并发上限 = 2,433,139 / 262,144 ≈ **9.28×**（开视觉；纯文本 9.53×），即面板里的
+  `kv_cache_max_concurrency`。
 - 99% 的显存调优都在"权重固定 37 GiB 之后剩下多少给池子"这一个自由度上：
   `UTIL`（占比）、`LEN`（每请求上限）、`KV`（字节/token）三者互相牵制。
 

@@ -10,4 +10,5 @@ xgrammar==0.2.9
 numpy==2.3.5
 tokenizers==0.23.3
 huggingface-hub==2.6.0
+# vision (image input) verified: yes — 64..16384 image tokens, encoder cache 16384
 # python: 3.12.3

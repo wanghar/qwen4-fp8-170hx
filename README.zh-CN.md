@@ -6,8 +6,8 @@
 
 
 在**一张 CMP 170HX（GA100 / sm_80 / 80 GB）** 上把 **Qwen4-35B-A3B-FP8**（56.03 GiB 权重）
-跑起来：**FP8 权重常驻显存、19 GiB 的 ngram(PLE) 表放进主机内存、fp8 KV cache、MTP 投机解码**，
-上下文 262,144（可开 1M），OpenAI 兼容 API。
+跑起来：**FP8 权重常驻显存、19 GiB 的 ngram(PLE) 表放进主机内存、fp8 KV cache、MTP 投机解码、
+图像输入**，上下文 262,144（可开 1M），OpenAI 兼容 API。
 
 不依赖 docker、不需要编译 CUDA kernel、不 sudo、不改系统 python —— 全部装在一个目录里，
 `rm -rf` 就是完整回滚。
@@ -46,8 +46,8 @@ moe | 40 | MarlinExperts [w=float8_e4m3fn, a=none] | layers.[0-39].mlp.experts.r
 | 其中 ngram(PLE) 表 | 19.07 GiB → **进主机内存** |
 | 其中 attn/hyperconnection | 3.23 GiB |
 | 其中 embed + lm_head | 1.89 GiB |
-| 其中 vision（`--language-model-only` 跳过） | 0.83 GiB |
-| **实际占显存的权重** | **37.08 GiB** |
+| 其中 vision | 0.83 GiB → `VISION=on`（默认）时进显存；`--language-model-only` 跳过 |
+| **实际占显存的权重** | **37.71 GiB（开视觉）/ 36.87 GiB（纯文本）** |
 
 模型是混合架构：40 层 = 10 × (3 × Gated DeltaNet → MoE) + 1 × Qwen Sparse Attention，
 256 专家、每 token 激活 8+1；原生上下文 1,048,576，不需要 YaRN。
@@ -121,8 +121,47 @@ curl -s http://127.0.0.1:18000/v1/chat/completions -H 'Content-Type: application
 bash scripts/03-smoke.sh          # 或者跑完整冒烟：起 8k 档 → 对话 → 关键证据 → 停
 ```
 
+图像输入默认已启用，用法见 §3.5。
+
+
 思考模式默认开启，`usage.completion_tokens_details.reasoning_tokens` 会显示思考用量；
 工具调用已启用（`--enable-auto-tool-choice --tool-call-parser qwen4`）。
+
+## 3.5 图像输入（多模态）
+
+只要**不加** `--language-model-only` 就是开视觉（本仓库默认 `VISION=on`）。视觉塔多占 0.84 GiB 权重，
+KV 池因此略减（见 §4）。
+
+```bash
+IMG=$(base64 -w0 photo.jpg)
+curl -s http://127.0.0.1:18000/v1/chat/completions -H 'Content-Type: application/json' -d '{
+  "model": "qwen4-35b-fp8",
+  "messages": [{"role":"user","content":[
+    {"type":"image_url","image_url":{"url":"data:image/jpeg;base64,'"$IMG"'"}},
+    {"type":"text","text":"图里是什么？"}]}],
+  "max_tokens": 256,
+  "chat_template_kwargs": {"enable_thinking": false}
+}'
+```
+
+也支持直接给 `https://...` 图片地址。返回里能看到图片占多少 token：
+
+```json
+"prompt_tokens_details": {"multimodal_tokens": {"image": 64}}
+```
+
+图片 token 数 = `(宽/32) × (高/32)`（patch 16 × 空间合并 2）：
+
+| 分辨率 | 图片 token | prompt token | 备注 |
+|---|---|---|---|
+| 256 × 256 | 64 | 94 | 端到端约 0.5 s |
+| 512 × 512 | 256 | 286 | |
+| 1024 × 1024 | 1,024 | 1,054 | |
+| 2048 × 2048 | 4,096 | 4,126 | 1.3 s |
+| 4096 × 4096 | 16,384 | 16,411 | 7.3 s —— 单张图正好顶到 encoder cache 上限 |
+
+一个请求可以放多张图（实测 2 张 256² = 128 图片 token）；它们共用 16,384 token 的 encoder cache，
+这 0.06 GiB 是从 KV 池里划出来的。
 
 ---
 
@@ -130,9 +169,9 @@ bash scripts/03-smoke.sh          # 或者跑完整冒烟：起 8k 档 → 对�
 
 | 指标 | 实测值 |
 |---|---|
-| 显存占用 | 权重 37.08 GiB + KV 池 33.36 GiB + 激活/图 ≈ 总计 **75.8 / 80 GiB** |
+| 显存占用 | 权重 37.71 GiB + KV 池 32.48 GiB + 激活/图 ≈ 总计 **74.9 / 80 GiB（76,710 MiB）** |
 | 主机内存 | ngram 表 19.07 GiB pin + 加载期页缓存 ≈ 39 / 46.9 GiB |
-| KV cache | fp8_e4m3，池 **2,497,752 tokens**；262,144 上下文下并发 **9.53×**（bf16 KV 只有 635k token） |
+| KV cache | fp8_e4m3，池 **2,433,139 tokens**；262,144 上下文下并发 **9.28×**（纯文本档 2,497,752 / 9.53×；bf16 KV 仅 635k） |
 | 单流解码 | **173 tok/s**（含首 token）；纯解码 TPOT **4.12 ms ≈ 243 tok/s** |
 | 并发吞吐 | c=4 ≈ **493 tok/s**，c=8 ≈ **656 tok/s**（TPOT 8.11 / 12.20 ms） |
 | Prefill | **≈ 13,000 tok/s**：8.5k→0.68 s、34.6k→2.58 s、69k→5.23 s、137k→10.6 s |
@@ -159,14 +198,14 @@ prefill 反而快 20~30%。
 |---|---|---|
 | `MODEL` | `models/Qwen4-35B-A3B-FP8` | 权重目录（**必填**） |
 | `PORT` / `HOST` | `18000` / `127.0.0.1` | 监听地址；服务无鉴权，别绑 0.0.0.0 暴露公网 |
-| `LEN` | `262144` | 上下文。`1048576` = 原生 1M（并发 9.53× → 2.4×） |
+| `LEN` | `262144` | 上下文。`1048576` = 原生 1M（并发 9.28× → 2.3×） |
 | `UTIL` | `0.92` | 显存占比 |
 | `SEQS` / `BATCH` | `8` / `8192` | 最大并发 / 每步 token 预算 |
 | `KV` | `fp8_e4m3` | `auto` 回 bf16（KV 池减半，精度略升） |
 | `MTP` / `SPECTOK` | `mtp` / `2` | MTP 投机解码；`MTP=none` 关闭 |
 | `ENG_CPU_OFFLOAD` | `true` | ngram 表 pin 主机内存（本方案要求） |
 | `ENG_DISK_OFFLOAD` | `false` | 改 `true`：按步从权重文件读，省 19 GiB 主机内存、慢一些 |
-| `VISION` | `off` | `on` 才加载视觉权重（多占 0.83 GiB） |
+| `VISION` | `on` | `on` = 支持图像输入（多占 0.84 GiB 显存、少 6.5 万 KV token）；`off` = `--language-model-only` |
 
 常用组合：
 
@@ -277,7 +316,11 @@ qwen4-fp8-170hx/
 4. **没有鉴权**：默认绑 `127.0.0.1`。要对外必须自己加反向代理 + 鉴权。
 5. **启动慢**（8~15 分钟）：56 GiB 权重逐分片加载 + JIT kernel 编译 + CUDA 图捕获。
    这不是故障；看 `logs/serve.log` 的分片进度。
-6. **未移植第三方 sm80 性能补丁**：本方案是官方实现 + Marlin FP8 的干净路径。参考仓库的
+6. **开视觉会吃掉一点上下文空间**：默认开视觉要多占 0.84 GiB 权重，并从 KV 池划走 16,384 token
+   的 encoder cache（0.06 GiB），池子从 2,497,752 降到 2,433,139 token。MTP 草稿层不接受多模态
+   embedding，图像请求只用文本部分做草稿（启动时有明确 WARNING）。单张 4096×4096 图就顶满
+   encoder cache。
+7. **未移植第三方 sm80 性能补丁**：本方案是官方实现 + Marlin FP8 的干净路径。参考仓库的
    整文件替换式补丁绑定各自的镜像/提交，未采用（详见 `docs/ARCHITECTURE.md` §6）。
 
 ---

@@ -8,7 +8,7 @@
 |---|---|
 | GPU | CMP 170HX = GA100, **sm_80**, 81920 MiB (80G unlocked), PCIe Gen3 x16, power limit 200-300 W |
 | Driver | 615.71.09 (CUDA UMD 13.4); no system CUDA toolkit needed (torch in the venv ships cu132 libs) |
-| Model | Qwen4-35B-A3B-FP8: 40 layers = 10 x (3 x Gated DeltaNet -> MoE) + 1 x Qwen Sparse Attention |
+| Model | Qwen4-35B-A3B-FP8: 40 layers = 10 x (3 x Gated DeltaNet -> MoE) + 1 x Qwen Sparse Attention; vision tower (patch 16, spatial merge 2) |
 | Experts | 256 routed, 8 + 1 shared active per token; includes an MTP speculative layer |
 | Context | native 1,048,576 (no YaRN) |
 | Weights | 33 shards / 64361 tensors / 56.03 GiB (F8_E4M3 49.82 + BF16 6.19) |
@@ -18,13 +18,15 @@
 ```
 on disk 56.03 GiB
 |- ngram (PLE) table 19.07 GiB --------> host RAM (pinned, zero VRAM)
-|- vision weights     0.83 GiB --------> skipped (--language-model-only)
+|- vision weights     0.83 GiB --------> VRAM when VISION=on (default); --language-model-only skips it
 `- the rest ~36.1 GiB ----------------> resident in VRAM (FP8, 1 byte/param)
-                                          vLLM reports 36.87 GiB / nvidia-smi delta 37.08 GiB
-VRAM budget (--gpu-memory-utilization 0.92 -> 72.95 GiB)
-|- weights             37.08 GiB
-|- KV cache pool       33.36 GiB  -> 2,497,752 tokens (fp8_e4m3)
-`- activations/workspace/graphs    -> measured total 75.8 / 80 GiB
+                                          vLLM reports 37.71 GiB with vision / 36.87 GiB text-only
+VRAM budget (--gpu-memory-utilization 0.92 -> 72.95 GiB), vision ON:
+|- weights             37.71 GiB
+|- KV cache pool       32.48 GiB  -> 2,433,139 tokens (fp8_e4m3), 9.28x at 262k
+|- encoder cache       0.06 GiB   -> 16,384 image tokens, carved out of the KV pool
+`- activations/workspace/graphs    -> measured total 76,710 MiB / 81,920 MiB
+vision OFF: weights 36.87 GiB, KV pool 33.36 GiB -> 2,497,752 tokens, 9.53x
 ```
 
 Breakdown by weight class (GiB): MoE experts 30.76, PLE table 19.07 (-> host), attn/hyper-connection
@@ -56,14 +58,30 @@ Breakdown by weight class (GiB): MoE experts 30.76, PLE table 19.07 (-> host), a
   on the page cache (noticeably slower on an NTFS volume).
 - `VLLM_USE_THP` / the `use_thp` field exist but were not enabled here (default false).
 
+## 4.1 Vision path and encoder cache
+
+- Turning vision on is simply **omitting** `--language-model-only`; the 0.83 GiB vision tower is then
+  part of the loaded weights (37.71 GiB total).
+- Image tokens: `(width/32) x (height/32)` — patch size 16 with spatial merge 2. A 256x256 image is
+  64 tokens, 1024x1024 is 1,024, and 4096x4096 is 16,384.
+- vLLM sizes the multimodal encoder cache from the largest single item and takes it out of the KV
+  budget: `Encoder cache can hold 16384 tokens of image embeddings across requests (0.06 GiB, taken
+  from the KV cache)`. Several images share that budget (two 256x256 images = 128 tokens together).
+- `qwen_vl_triton_warmup.py` pre-warms position-embedding and rotary kernels on grids
+  `[(1,16,16), (1,16,2), (1,2,16), (1,2,2)]` at startup, so the first image request is not a cold JIT.
+- The MTP drafter is text-only: `Draft model Qwen4ExpMTP does not support external multimodal
+  embeddings. Embeddings from the target model will not be passed to the drafter; using text-only
+  draft inputs instead.` Speculation still runs, it just cannot see the image embeddings.
+
 ## 5. KV cache and the hybrid architecture
 
-- `--kv-cache-dtype fp8_e4m3` grows the pool from 635,075 tokens (bf16) to **2,497,752 tokens**.
+- `--kv-cache-dtype fp8_e4m3` grows the pool from 635,075 tokens (bf16, text-only build) to
+  **2,497,752 tokens** text-only / **2,433,139 tokens with vision**.
 - vLLM puts GDN mamba state and attention KV in **the same page pool**: startup logs
   `Setting attention block size to 2176 tokens` and `Padding mamba page size by 2.26%` so both sides
   share a page size; layout is BLNHC.
-- Hence the concurrency ceiling at 262,144 context = 2,497,752 / 262,144 ~ **9.53x**
-  (`kv_cache_max_concurrency` on the dashboard).
+- Hence the concurrency ceiling at 262,144 context: 2,433,139 / 262,144 ~ **9.28x** with vision
+  (9.53x text-only) — `kv_cache_max_concurrency` on the dashboard.
 - Essentially all VRAM tuning reduces to one degree of freedom: how much is left for the pool after
   the fixed 37 GiB of weights. `UTIL` (fraction), `LEN` (per-request ceiling) and `KV` (bytes/token)
   trade off against each other.

@@ -28,7 +28,7 @@ BATCH="${BATCH:-8192}"
 KV="${KV:-fp8_e4m3}"          # fp8_e4m3 | auto(=bf16) | bf16
 MTP="${MTP:-mtp}"             # mtp | none  (vLLM 的 MTP 投机解码头)
 SPECTOK="${SPECTOK:-2}"
-VISION="${VISION:-off}"       # off = 纯文本（跳过 vision 权重）
+VISION="${VISION:-on}"        # on = 加载 vision 权重（支持图像输入）；off = 纯文本（--language-model-only，省 0.84 GiB 显存）
 CORS="${CORS:-on}"            # on = --allowed-origins '["*"]'：浏览器测速工具（本地大模型推理速度测试工具.html）需要跨域访问；
                               # off = 不开跨域（vLLM 默认）；也可直接给 JSON 列表，如 '["http://127.0.0.1:8093"]'
 PTD="${PTD:-on}"              # on = --enable-prompt-tokens-details：响应 usage 带 prompt_tokens_details.cached_tokens，

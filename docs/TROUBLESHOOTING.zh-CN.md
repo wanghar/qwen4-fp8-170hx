@@ -101,6 +101,33 @@ nvidia-smi --query-gpu=memory.used --format=csv,noheader   # 应 < 2000 MiB
 可选：把权重拷到 ext4/本地 NVMe（需 ≥60 GiB 空间），能省 1~2 分钟；或用 `--load-format`
 之外的手段都不是本项目验证过的路径。
 
+## 视觉 / 图像输入
+
+### 报 `model does not support image input`，或图片被忽略
+原因：服务是用 `--language-model-only`（`VISION=off`）起的，或者跑的是旧版本。
+修法：用 `VISION=on`（本仓库默认）启动，也就是不要加 `--language-model-only`：
+```bash
+VISION=on bash scripts/04-serve.sh
+```
+开了视觉的启动日志里会有 `Warmed position embedding and vision rotary kernels on grids=[...]`
+和 `Encoder cache will be initialized with a budget of 16384 tokens`。
+
+### `Raising encoder_cache_size from 8192 to 16384 tokens so one image item fits`
+这不是错误：vLLM 按"单张最大图"来决定多模态 encoder cache 的大小。16,384 token（0.06 GiB）是单张
+图的上限，正好等于 4096×4096。更大的图会被图像处理器按模型的像素上限缩下来。
+
+### 图片请求很慢（好几秒）、prompt token 巨多
+原因：图片 token 数 = `(宽/32) × (高/32)`，一张 4096×4096 自己就占 16,384 token。
+修法：发之前先缩放（多数场景 1024×1024 = 1,024 token 足够）。
+
+### `Draft model Qwen4ExpMTP does not support external multimodal embeddings`
+开视觉 + MTP 投机时必然出现：草稿层只接受文本输入，所以图像请求吃不到多少投机收益。不是错误；
+想彻底关掉投机用 `MTP=none`。
+
+### 开视觉后 KV 池变小了
+正常：`2,433,139` 而不是 `2,497,752`（−2.6 %），差值就是 0.84 GiB 视觉权重 + 0.06 GiB encoder cache。
+想要回原来的池子就用 `VISION=off`。
+
 ## 日志/面板
 
 ### 日志启动早期 30 秒没动静

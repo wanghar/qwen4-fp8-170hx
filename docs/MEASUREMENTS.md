@@ -10,12 +10,13 @@ Model: Qwen4-35B-A3B-FP8; service flags:
 
 | Metric | Value | Source |
 |---|---|---|
-| Weights in VRAM | 36.87 GiB (vLLM) / 37.08 GiB (nvidia-smi delta) | `Model loading took 36.87 GiB memory` |
-| Available KV memory | 33.36 GiB | `Available KV cache memory: 33.36 GiB` |
-| KV token pool | **2,497,752 tokens** | `GPU KV cache size: 2,497,752 tokens` |
-| Concurrency at 262,144 | **9.53x** | `kv_cache_max_concurrency` |
+| Weights in VRAM | **37.71 GiB with vision** / 36.87 GiB text-only | `Model loading took 37.71 GiB memory` |
+| Encoder cache | 16,384 image tokens (0.06 GiB, taken from the KV pool) | `Encoder cache can hold 16384 tokens ...` |
+| Available KV memory | **32.48 GiB with vision** (33.36 GiB text-only) | `Available KV cache memory: 32.48 GiB` |
+| KV token pool | **2,433,139 tokens with vision** / 2,497,752 text-only | `GPU KV cache size: 2,433,139 tokens` |
+| Concurrency at 262,144 | **9.28x with vision** / 9.53x text-only | `Maximum concurrency for 262,144 tokens per request: 9.28x` |
 | bf16 KV comparison | 635,075 tokens (~1/3.9) | measured with `KV=auto` |
-| Total VRAM in service | ~75.8 / 80 GiB | nvidia-smi |
+| Total VRAM in service | **76,710 / 81,920 MiB** | nvidia-smi |
 | Host RAM | used ~39 GiB (incl. 19.07 GiB pinned), available ~7 GiB | `free -g` |
 | Page alignment | attention/mamba block = 2176 tokens | `Setting attention block size to 2176` |
 
@@ -69,6 +70,27 @@ Prefix caching is a real win in production: a 137k prompt served a second time h
 
 That is 20-30 % faster prefill while keeping FP8 weights resident (lower VRAM).
 
+## 4.1 Vision (image input enabled)
+
+Image tokens follow `(width/32) x (height/32)`; end-to-end times are one request with a short answer,
+temperature 0, `enable_thinking=false`, on an otherwise idle server:
+
+| Resolution | Image tokens | Prompt tokens | End-to-end |
+|---|---|---|---|
+| 256 x 256 | 64 | 94 | 0.65 s |
+| 512 x 512 | 256 | 286 | 0.37 s |
+| 1024 x 1024 | 1,024 | 1,054 | 0.42 s |
+| 2048 x 2048 | 4,096 | 4,126 | 1.32 s |
+| 4096 x 4096 | 16,384 | 16,411 | 7.26 s (encoder-bound, exactly fills the encoder cache) |
+
+- Two images in one request work: 2 x 256x256 = 128 image tokens, answered correctly.
+- Accuracy spot check: a 256x256 test image with a red square top-left, a blue square bottom-right and
+  a digit "7" bottom-left was described correctly (colors, positions and the digit).
+- Text-only throughput is unaffected by loading the vision tower: a 116-token completion ran at
+  ~141 tok/s end-to-end (including TTFT).
+- MTP speculation keeps running for text; for image requests the drafter receives text-only inputs
+  (`Draft model Qwen4ExpMTP does not support external multimodal embeddings ...`).
+
 ## 5. Functional checks
 
 | Feature | Status | How it was verified |
@@ -76,7 +98,8 @@ That is 20-30 % faster prefill while keeping FP8 weights resident (lower VRAM).
 | Non-thinking chat | OK | `enable_thinking=false`; 17x23=391 and 37x89=3293 both correct |
 | Thinking mode | OK | `usage.completion_tokens_details.reasoning_tokens ~ 223` (with a 300-token cap) |
 | Tool calling | OK | `tool_choice=auto` -> `get_weather{"city":"Beijing"}` |
-| Long context | OK | 137k prompt answered; KV pool supports 9.53x at 262k |
+| Long context | OK | 137k prompt answered; KV pool supports 9.28x at 262k with vision |
+| Image input | OK | 64-16,384 image tokens; multi-image per request; see §4.1 |
 | OpenAI compatibility | OK | `/v1/models`, `/v1/chat/completions` (stream, stream_options.include_usage) |
 
 ## 6. Startup cost

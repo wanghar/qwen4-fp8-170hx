@@ -9,12 +9,13 @@
 
 | 指标 | 值 | 来源 |
 |---|---|---|
-| 权重常驻显存 | 36.87 GiB（vLLM 报告）/ 37.08 GiB（nvidia-smi 增量） | `Model loading took 36.87 GiB memory` |
-| 可用 KV 显存 | 33.36 GiB | `Available KV cache memory: 33.36 GiB` |
-| KV token 池 | **2,497,752 tokens** | `GPU KV cache size: 2,497,752 tokens` |
-| 262,144 上下文并发 | **9.53×** | 同上（`kv_cache_max_concurrency`） |
+| 权重常驻显存 | **开视觉 37.71 GiB** / 纯文本 36.87 GiB | `Model loading took 37.71 GiB memory` |
+| encoder cache | 16,384 图片 token（0.06 GiB，从 KV 池划出） | `Encoder cache can hold 16384 tokens ...` |
+| 可用 KV 显存 | **开视觉 32.48 GiB**（纯文本 33.36 GiB） | `Available KV cache memory: 32.48 GiB` |
+| KV token 池 | **开视觉 2,433,139 tokens** / 纯文本 2,497,752 | `GPU KV cache size: 2,433,139 tokens` |
+| 262,144 上下文并发 | **开视觉 9.28×** / 纯文本 9.53× | `Maximum concurrency for 262,144 tokens per request: 9.28x` |
 | bf16 KV 对照 | 635,075 tokens（≈1/3.9） | `KV=auto` 冒烟档实测 |
-| 服务总显存 | ≈75.8 / 80 GiB | nvidia-smi |
+| 服务总显存 | **76,710 / 81,920 MiB** | nvidia-smi |
 | 主机内存 | used ≈39 GiB（含 pin 19.07 GiB）、available ≈7 GiB | `free -g` |
 | 页大小对齐 | attention/mamba block = 2176 tokens | `Setting attention block size to 2176` |
 
@@ -64,6 +65,24 @@ prefix cache 本身是真实收益：137k 提示词二次访问 TTFT **0.80 s**�
 
 即 prefill 快 20~30%，且权重按 FP8 存留（显存占用更低）。
 
+## 4.1 视觉（已开图像识别）
+
+图片 token 数 = `(宽/32) × (高/32)`；耗时是单请求、短回答、temperature 0、关闭思考、服务空闲时测的：
+
+| 分辨率 | 图片 token | prompt token | 端到端 |
+|---|---|---|---|
+| 256 × 256 | 64 | 94 | 0.65 s |
+| 512 × 512 | 256 | 286 | 0.37 s |
+| 1024 × 1024 | 1,024 | 1,054 | 0.42 s |
+| 2048 × 2048 | 4,096 | 4,126 | 1.32 s |
+| 4096 × 4096 | 16,384 | 16,411 | 7.26 s（编码器瓶颈，正好顶满 encoder cache） |
+
+- 单请求多图可用：2 张 256² = 128 图片 token，回答正确。
+- 识别准确性抽测：256² 测试图（左上红方块、右下蓝方块、左下数字 7）三处全部答对。
+- 加载视觉塔不影响纯文本吞吐：116 token 的回答约 141 tok/s（含首 token）。
+- MTP 投机对文本仍生效；图像请求时草稿层只拿到文本部分
+  （`Draft model Qwen4ExpMTP does not support external multimodal embeddings ...`）。
+
 ## 5. 功能区
 
 | 功能 | 状态 | 验证方式 |
@@ -71,7 +90,8 @@ prefix cache 本身是真实收益：137k 提示词二次访问 TTFT **0.80 s**�
 | 非思考对话 | ✅ | `enable_thinking=false`，17×23=391、37×89=3293 均正确 |
 | 思考模式 | ✅ | `usage.completion_tokens_details.reasoning_tokens ≈ 223`（300 token 上限时） |
 | 工具调用 | ✅ | `tool_choice=auto` → `get_weather{"city":"北京"}` |
-| 长上下文 | ✅ | 137k 提示词正常返回；KV 池支持 9.53× 于 262k |
+| 长上下文 | ✅ | 137k 提示词正常返回；开视觉时 KV 池支持 9.28× 于 262k |
+| 图像输入 | ✅ | 64~16,384 图片 token；支持单请求多图；见 §4.1 |
 | OpenAI 兼容 | ✅ | `/v1/models`、`/v1/chat/completions`（含 stream、stream_options.include_usage） |
 
 ## 6. 启动耗时

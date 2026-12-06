@@ -7,7 +7,7 @@
 
 Run **Qwen4-35B-A3B-FP8** (56.03 GiB of weights) on **one CMP 170HX** (GA100 / sm_80 / 80 GB):
 FP8 weights stay resident in VRAM, the 19 GiB ngram (PLE) table lives in host RAM, fp8 KV cache,
-MTP speculative decoding, 262,144 context (1M-capable), OpenAI-compatible API.
+MTP speculative decoding, **image input**, 262,144 context (1M-capable), OpenAI-compatible API.
 
 No docker, no CUDA compilation, no sudo, no changes to the system python — everything lives in one
 directory, and `rm -rf` of that directory is the complete rollback.
@@ -47,8 +47,8 @@ only **37 GiB of weights** remain in VRAM:
 | … ngram (PLE) table | 19.07 GiB → **host RAM** |
 | … attn / hyper-connection | 3.23 GiB |
 | … embed + lm_head | 1.89 GiB |
-| … vision (`--language-model-only` skips it) | 0.83 GiB |
-| **Weights actually in VRAM** | **37.08 GiB** |
+| … vision | 0.83 GiB → VRAM when `VISION=on` (default); `--language-model-only` skips it |
+| **Weights actually in VRAM** | **37.71 GiB with vision** (36.87 GiB text-only) |
 
 The model is a hybrid architecture: 40 layers = 10 × (3 × Gated DeltaNet → MoE) + 1 × Qwen Sparse
 Attention, 256 experts with 8+1 active per token; native context 1,048,576 (no YaRN needed).
@@ -123,9 +123,47 @@ curl -s http://127.0.0.1:18000/v1/chat/completions -H 'Content-Type: application
 bash scripts/03-smoke.sh          # or the full smoke test: 8k profile -> chat -> evidence -> stop
 ```
 
+Image input is enabled by default — see §3.5.
+
 Thinking mode is on by default — `usage.completion_tokens_details.reasoning_tokens` reports the
 reasoning budget consumed. Tool calling is enabled
 (`--enable-auto-tool-choice --tool-call-parser qwen4`).
+
+## 3.5 Image input (multimodal)
+
+Vision is enabled by **not** passing `--language-model-only` (this repo's default is now `VISION=on`).
+The vision tower adds 0.84 GiB of weights, so the KV pool shrinks a little (see §4).
+
+```bash
+IMG=$(base64 -w0 photo.jpg)
+curl -s http://127.0.0.1:18000/v1/chat/completions -H 'Content-Type: application/json' -d '{
+  "model": "qwen4-35b-fp8",
+  "messages": [{"role":"user","content":[
+    {"type":"image_url","image_url":{"url":"data:image/jpeg;base64,'"$IMG"'"}},
+    {"type":"text","text":"What is in this image?"}]}],
+  "max_tokens": 256,
+  "chat_template_kwargs": {"enable_thinking": false}
+}'
+```
+
+`https://...` URLs work as well. The response reports the image token count:
+
+```json
+"prompt_tokens_details": {"multimodal_tokens": {"image": 64}}
+```
+
+Image tokens = `(width/32) × (height/32)` (patch 16 × spatial merge 2):
+
+| Resolution | Image tokens | Prompt tokens | Notes |
+|---|---|---|---|
+| 256 × 256 | 64 | 94 | ~0.5 s end-to-end |
+| 512 × 512 | 256 | 286 | |
+| 1024 × 1024 | 1,024 | 1,054 | |
+| 2048 × 2048 | 4,096 | 4,126 | 1.3 s |
+| 4096 × 4096 | 16,384 | 16,411 | 7.3 s — this is the encoder-cache ceiling for one image |
+
+Several images per request work (2 × 256² = 128 image tokens measured); they share the 16,384-token
+encoder cache, which is carved out of the KV pool (0.06 GiB).
 
 ---
 
@@ -133,9 +171,9 @@ reasoning budget consumed. Tool calling is enabled
 
 | Metric | Value |
 |---|---|
-| VRAM | weights 37.08 GiB + KV pool 33.36 GiB + activations/graphs ≈ **75.8 / 80 GiB total** |
+| VRAM | weights 37.71 GiB + KV pool 32.48 GiB + activations/graphs ≈ **74.9 / 80 GiB (76,710 MiB)** |
 | Host RAM | 19.07 GiB pinned for the ngram table + page cache ≈ 39 / 46.9 GiB |
-| KV cache | fp8_e4m3, pool of **2,497,752 tokens**; **9.53×** concurrency at 262,144 (bf16 KV: only 635k tokens) |
+| KV cache | fp8_e4m3, pool of **2,433,139 tokens**; **9.28×** concurrency at 262,144 (text-only build: 2,497,752 / 9.53×) |
 | Single-stream decode | **173 tok/s** end-to-end (incl. TTFT); pure decode TPOT **4.12 ms ≈ 243 tok/s** |
 | Aggregate throughput | c=4 ≈ **493 tok/s**, c=8 ≈ **656 tok/s** (TPOT 8.11 / 12.20 ms) |
 | Prefill | **≈ 13,000 tok/s**: 8.5k→0.68 s, 34.6k→2.58 s, 69k→5.23 s, 137k→10.6 s |
@@ -163,14 +201,14 @@ uses the **unpatched official implementation with FP8** and is still 20-30 % fas
 |---|---|---|
 | `MODEL` | `models/Qwen4-35B-A3B-FP8` | weight directory (**required**) |
 | `PORT` / `HOST` | `18000` / `127.0.0.1` | listen address; there is no auth, never bind 0.0.0.0 on a public host |
-| `LEN` | `262144` | context length. `1048576` = native 1M (concurrency 9.53× → 2.4×) |
+| `LEN` | `262144` | context length. `1048576` = native 1M (concurrency 9.28× → 2.3×) |
 | `UTIL` | `0.92` | GPU memory utilization |
 | `SEQS` / `BATCH` | `8` / `8192` | max concurrent requests / per-step token budget |
 | `KV` | `fp8_e4m3` | `auto` falls back to bf16 (KV pool halves, slightly better precision) |
 | `MTP` / `SPECTOK` | `mtp` / `2` | MTP speculative decoding; `MTP=none` disables it |
 | `ENG_CPU_OFFLOAD` | `true` | pin the ngram table in host RAM (required by this recipe) |
 | `ENG_DISK_OFFLOAD` | `false` | `true` reads it from the weight file per step: saves 19 GiB host RAM, slower |
-| `VISION` | `off` | `on` also loads the vision tower (+0.83 GiB VRAM) |
+| `VISION` | `on` | `on` = image input (+0.84 GiB VRAM, −64.6k KV tokens); `off` = `--language-model-only` |
 
 Common variations:
 
@@ -285,7 +323,12 @@ qwen4-fp8-170hx/
    before exposing it.
 5. **Slow startup** (8-15 min): 56 GiB of shards + JIT kernel compilation + CUDA graph capture.
    This is normal — watch shard progress in `logs/serve.log`.
-6. **Third-party sm80 performance patches are not included**: this is the clean path (official
+6. **Vision costs a little context room**: enabling it (the default) adds 0.84 GiB of weights and
+   carves a 16,384-token encoder cache (0.06 GiB) out of the KV pool, so the pool drops from
+   2,497,752 to 2,433,139 tokens. The MTP drafter does not accept multimodal embeddings, so image
+   requests are drafted from text-only inputs (a startup warning says so). One 4096×4096 image
+   already fills the whole encoder cache.
+7. **Third-party sm80 performance patches are not included**: this is the clean path (official
    implementation + Marlin FP8). The reference repos distribute whole-file replacement patches tied
    to their own images/commits — see `docs/ARCHITECTURE.md` section 7.
 

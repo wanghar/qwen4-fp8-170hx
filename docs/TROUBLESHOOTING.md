@@ -96,6 +96,34 @@ Cause: 56 GiB read from NTFS3 at ~165 MB/s.
 Option: copy the weights to ext4 or a local NVMe (needs >=60 GiB) to save 1-2 minutes. Anything
 beyond that is not a path this project has validated.
 
+## Vision / image input
+
+### `model does not support image input` or images are ignored
+Cause: the service was started with `--language-model-only` (`VISION=off`) or on an older build.
+Fix: start with `VISION=on` (the repo default), i.e. omit `--language-model-only`:
+```bash
+VISION=on bash scripts/04-serve.sh
+```
+A vision-enabled startup logs `Warmed position embedding and vision rotary kernels on grids=[...]`
+and `Encoder cache will be initialized with a budget of 16384 tokens`.
+
+### `Raising encoder_cache_size from 8192 to 16384 tokens so one image item fits`
+Not an error: vLLM sizes the multimodal encoder cache from the largest single item. 16,384 tokens
+(0.06 GiB) is the ceiling for one image, which equals a 4096x4096 picture. Anything larger gets
+downscaled by the image processor according to the model's pixel limits.
+
+### Image request is slow (several seconds) or huge in prompt tokens
+Cause: image tokens = `(width/32) x (height/32)`, so a 4096x4096 image costs 16,384 tokens by itself.
+Fix: downscale before sending (1024x1024 = 1,024 tokens is plenty for most questions).
+
+### `Draft model Qwen4ExpMTP does not support external multimodal embeddings`
+Expected with vision + MTP speculation: the drafter only receives text inputs, so image requests get
+less speculative benefit. Not an error; disable speculation with `MTP=none` if you prefer.
+
+### KV pool shrank after enabling vision
+Expected: `2,433,139` tokens instead of `2,497,752` (−2.6 %). That is the 0.84 GiB vision tower plus
+the 0.06 GiB encoder cache. Use `VISION=off` to get the pool back.
+
 ## Logs and dashboard
 
 ### The log is silent for ~30 s early in startup
