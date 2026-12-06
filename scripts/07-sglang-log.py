@@ -143,9 +143,11 @@ def render_server_args():
         "dtype='bfloat16'",
         "quantization='fp8'",
         f"kv_cache_dtype='{KV_DTYPE}'",
+        f"port={PORT}",
         f"mem_fraction_static={UTIL}",
         f"max_running_requests={MAXREQ}",
         f"chunked_prefill_size={CHUNK}",
+        f"host='{HOST}'",
         f"max_prefill_tokens={CHUNK}",
         "schedule_policy='fcfs'",
         "page_size=1",
@@ -164,8 +166,6 @@ def render_server_args():
         "reasoning_parser='qwen4'",
         "tool_call_parser='qwen4'",
         f"served_model_name='{SERVED_NAME}'",
-        f"host='{HOST}'",
-        f"port={PORT}",
     ]
     return "server_args=ServerArgs(" + ", ".join(fields) + ")"
 
