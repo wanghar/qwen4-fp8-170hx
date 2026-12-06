@@ -27,6 +27,22 @@ ps -eo pid,cmd | awk -v p="boo""tstrap/bin/uv" '$0 ~ p {print $1}' | xargs -r ki
 
 ## 启动期
 
+### 报 `HFValidationError: Repo id must be in the form 'repo_name' or 'namespace/repo_name': '/data/models/...'`
+症状：进程 1 秒就退出，`04-serve.sh` 打印「进程已退出，尾部日志」。
+根因：模型目录不存在——最常见是**权重盘没挂上**（外置 USB/NTFS 盘被重新插拔、重启后挂到 UUID 名字下、
+或者挂载点消失）。vLLM 找不到目录就把路径当成 HuggingFace 仓库名去解析，于是抛这个错。
+修法：`scripts/00-mount-model.sh` 现在会被 `04-serve.sh`、`02-preflight.sh` 自动调用：
+按**卷标**用 `udisksctl` 挂载（先读写、失败再只读）；若发现在别处已挂载则建软链；都不行就打印
+可直接复制的 `sudo mount` 命令并中止启动（不会静默继续）。手工操作：
+```bash
+lsblk -o NAME,SIZE,LABEL,MOUNTPOINTS     # 找到权重盘，记下 LABEL
+udisksctl mount -b /dev/sdX2             # 读写挂载（不需要 sudo）
+udisksctl mount -b /dev/sdX2 -o ro       # 或只读挂载
+MODEL=/path/to/weights bash scripts/00-mount-model.sh   # 或者只做检查
+```
+只读挂载足够跑服务（权重只读），但想往该盘写文件需要重新以读写方式挂载。要永久解决就按 UUID
+写进 `/etc/fstab`（需要 root）。
+
 ### 启动卡在 `HuggingFace` 连接（SYN-SENT）
 症状：进程起来后长时间无输出，`ss` 看到往 huggingface.co 的连接一直 SYN-SENT。
 根因：用了已废弃的 `python -m vllm.entrypoints.openai.api_server`，它在联网解析 tokenizer。

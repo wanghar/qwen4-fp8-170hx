@@ -278,6 +278,7 @@ qwen4-fp8-170hx/
 ├── config.env.example        # config template (copy to config.env)
 ├── versions.txt              # verified version combination
 ├── scripts/
+│   ├── 00-mount-model.sh     # ensure the weights volume is mounted (auto udisksctl mount)
 │   ├── 01-install.sh         # isolated venv + vLLM wheel + flashinfer deps + CUDA symlinks
 │   ├── 02-preflight.sh       # pre-start checks (GPU/ports/disk/RAM/weight integrity)
 │   ├── 03-smoke.sh           # smoke test: 8k profile -> chat -> evidence grep -> stop
@@ -302,6 +303,7 @@ qwen4-fp8-170hx/
 
 | Command | Purpose |
 |---|---|
+| `bash scripts/00-mount-model.sh` | mount the weights volume if it dropped off (also automatic) |
 | `bash install.sh` | install + preflight |
 | `bash serve.sh` | start in background and wait until ready |
 | `bash scripts/99-stop.sh` | stop (only this project's pidfile, never anyone else's processes) |

@@ -38,7 +38,15 @@ ok()  { printf '  [ OK ] %s\n' "$*"; }
 info(){ printf '  [INFO] %s\n' "$*"; }
 warn(){ printf '  [WARN] %s\n' "$*"; }
 
-say "== 0. 运行环境 =="
+say "== 0. weights volume / 权重盘挂载 =="
+. "$ROOT/scripts/00-mount-model.sh"
+if ensure_model_mount; then
+  ok "weight dir available: $MODEL / 权重目录可用"
+else
+  bad "weight dir missing (volume not mounted?) / 权重目录不可用（权重盘未挂载？见 [mount] 提示）"
+fi
+
+say "== 0.1 runtime / 运行环境 =="
 [ -x "$ROOT/.venv/bin/python" ] && ok "venv 存在（$("$ROOT/.venv/bin/python" -V 2>&1)）" \
   || bad "未找到 $ROOT/.venv（先跑 bash scripts/01-install.sh）"
 [ -f "$ROOT/.venv/bin/vllm" ] && ok "vllm 可执行文件存在" || bad "venv 内无 vllm"

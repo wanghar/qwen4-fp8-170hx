@@ -25,6 +25,26 @@ ps -eo pid,cmd | awk -v p="boo""tstrap/bin/uv" '$0 ~ p {print $1}' | xargs -r ki
 
 ## During startup
 
+### `HFValidationError: Repo id must be in the form 'repo_name' or 'namespace/repo_name': '/data/models/...'`
+Symptom: the service exits within a second and `04-serve.sh` prints `进程已退出，尾部日志` /
+"process exited".
+Cause: the model directory does not exist — typically the **weights volume is not mounted**
+(external USB/NTFS disk got re-plugged, remounted under a UUID name, or after a reboot). vLLM then
+treats the path as a HuggingFace repo id.
+Fix: `scripts/00-mount-model.sh` now runs automatically from `04-serve.sh` and `02-preflight.sh`:
+it mounts the volume by **label** with `udisksctl` (rw, then ro fallback), symlinks an
+already-mounted copy if it finds one, and otherwise prints the exact `sudo mount` command and aborts.
+By hand:
+```bash
+lsblk -o NAME,SIZE,LABEL,MOUNTPOINTS     # find the volume, note its LABEL
+udisksctl mount -b /dev/sdX2             # rw (no sudo needed)
+udisksctl mount -b /dev/sdX2 -o ro       # or read-only
+MODEL=/path/to/weights bash scripts/00-mount-model.sh   # or just check
+```
+A read-only mount is fine for serving (weights are only read), but you cannot write to that disk
+until you remount it read-write. To make it permanent, add a UUID-based entry to `/etc/fstab`
+(requires root).
+
 ### Startup hangs on a HuggingFace connection (SYN-SENT)
 Symptom: no output for minutes; `ss` shows a SYN-SENT connection to huggingface.co.
 Cause: the deprecated `python -m vllm.entrypoints.openai.api_server` entrypoint resolves the

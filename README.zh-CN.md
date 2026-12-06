@@ -273,6 +273,7 @@ qwen4-fp8-170hx/
 ├── config.env.example        # 配置模板（复制成 config.env）
 ├── versions.txt              # 实测通过的版本组合
 ├── scripts/
+│   ├── 00-mount-model.sh     # 确保权重盘已挂载（自动 udisksctl 挂载）
 │   ├── 01-install.sh         # 隔离 venv + vLLM wheel + flashinfer 依赖 + CUDA 软链
 │   ├── 02-preflight.sh       # 启动前自检（GPU/端口/磁盘/内存/权重完整性）
 │   ├── 03-smoke.sh           # 冒烟：8k 档起 → 对话 → 证据 grep → 停
@@ -297,6 +298,7 @@ qwen4-fp8-170hx/
 
 | 命令 | 作用 |
 |---|---|
+| `bash scripts/00-mount-model.sh` | 权重盘掉了就自动挂回来（启动时也会自动调用） |
 | `bash install.sh` | 安装 + 自检 |
 | `bash serve.sh` | 启动（后台，等就绪） |
 | `bash scripts/99-stop.sh` | 停止（只按本项目 pidfile，不动别人进程） |

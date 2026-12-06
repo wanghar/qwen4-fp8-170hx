@@ -38,6 +38,14 @@ ENG_DISK_OFFLOAD="${ENG_DISK_OFFLOAD:-false}"
 FOREGROUND="${FOREGROUND:-0}"
 WAIT="${WAIT:-1800}"          # 等就绪的秒数（首次含 JIT 编译）
 
+# Make sure the weights volume is mounted: a missing model dir makes vLLM treat the path as a
+# HF repo id and exit within a second (HFValidationError). / 启动前确保权重盘已挂载
+. "$ROOT/scripts/00-mount-model.sh"
+ensure_model_mount || {
+  echo ">>> 权重目录不可用 / weight directory unavailable —— 已中止启动 / aborted" >&2
+  exit 1
+}
+
 LOG="$ROOT/logs/serve$( [ "$LEN" = "262144" ] && echo "" || echo "-$LEN" ).log"
 # sglang 格式日志（与 sglang 的 launch log 同款格式，由 scripts/07-sglang-log.py 生成）
 SLOG="$ROOT/logs/launch_qwen4$( [ "$LEN" = "262144" ] && echo "" || echo "-$LEN" ).log"
