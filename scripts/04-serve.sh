@@ -1,0 +1,169 @@
+#!/usr/bin/env bash
+# ===== i18n header (EN) =====
+# Start the production service in the background and wait until it is ready.
+# Usage: bash scripts/04-serve.sh            # 262k ctx + MTP + fp8 KV (~8-15 min)
+#        LEN=1048576 bash scripts/04-serve.sh  # 1M context
+# ----------------------------------------------------------------------
+# 启动 Qwen4-35B-A3B-FP8 (vLLM / 单卡 CMP 170HX 80G / FP8 + ngram 表 pin 主机内存)
+#
+#   bash scripts/04-serve.sh                     # 正式档（262k ctx + MTP 投机 + fp8 KV），后台启动
+#   FOREGROUND=1 bash scripts/04-serve.sh        # 前台启动（调试用，Ctrl-C 退出）
+#   LEN=8192 SPEC=none bash scripts/04-serve.sh  # 冒烟档
+#
+# 可用环境变量：MODEL PORT HOST LEN UTIL SEQS BATCH KV MTP SPECTOK VISION NAME CORS PTD
+# 所有 cache 落在本目录 cache/ 下，不写 ~/.cache；不碰任何既有服务。
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+CONFIG="${CONFIG:-$ROOT/config.env}"
+[ -f "$CONFIG" ] && . "$CONFIG"
+
+MODEL="${MODEL:-$ROOT/models/Qwen4-35B-A3B-FP8}"   # 权重目录：可写在 config.env 里
+HOST="${HOST:-127.0.0.1}"
+PORT="${PORT:-18000}"
+NAME="${NAME:-qwen4-35b-fp8}"
+LEN="${LEN:-262144}"
+UTIL="${UTIL:-0.92}"
+SEQS="${SEQS:-8}"
+BATCH="${BATCH:-8192}"
+KV="${KV:-fp8_e4m3}"          # fp8_e4m3 | auto(=bf16) | bf16
+MTP="${MTP:-mtp}"             # mtp | none  (vLLM 的 MTP 投机解码头)
+SPECTOK="${SPECTOK:-2}"
+VISION="${VISION:-off}"       # off = 纯文本（跳过 vision 权重）
+CORS="${CORS:-on}"            # on = --allowed-origins '["*"]'：浏览器测速工具（本地大模型推理速度测试工具.html）需要跨域访问；
+                              # off = 不开跨域（vLLM 默认）；也可直接给 JSON 列表，如 '["http://127.0.0.1:8093"]'
+PTD="${PTD:-on}"              # on = --enable-prompt-tokens-details：响应 usage 带 prompt_tokens_details.cached_tokens，
+                              # DSH/前端靠它显示 prefix cache 命中（本 vLLM 构建默认 False，导致 DSH 缓存命中恒为 0）
+ENG_CPU_OFFLOAD="${ENG_CPU_OFFLOAD:-true}"    # ngram(PLE) 表 pin 在主机内存
+ENG_DISK_OFFLOAD="${ENG_DISK_OFFLOAD:-false}"
+FOREGROUND="${FOREGROUND:-0}"
+WAIT="${WAIT:-1800}"          # 等就绪的秒数（首次含 JIT 编译）
+
+LOG="$ROOT/logs/serve$( [ "$LEN" = "262144" ] && echo "" || echo "-$LEN" ).log"
+# sglang 格式日志（与 sglang 的 launch log 同款格式，由 scripts/07-sglang-log.py 生成）
+SLOG="$ROOT/logs/launch_qwen4$( [ "$LEN" = "262144" ] && echo "" || echo "-$LEN" ).log"
+PIDFILE="$ROOT/run/$NAME.pid"
+
+# ---- 隔离环境变量：cache/tmp 全部重定向到本项目目录 ----
+export XDG_CACHE_HOME="$ROOT/cache"
+export HF_HOME="$ROOT/cache/hf"
+export TRITON_CACHE_DIR="$ROOT/cache/triton"
+export TORCHINDUCTOR_CACHE_DIR="$ROOT/cache/torch/inductor"
+export TORCH_HOME="$ROOT/cache/torch"
+export TMPDIR="$ROOT/cache/tmp"
+export CUDA_CACHE_PATH="$ROOT/cache/torch/cuda"
+export VLLM_CACHE_ROOT="$ROOT/cache/vllm"
+export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0}"
+export HF_HUB_OFFLINE=1                 # 纯本地权重，禁止访问 huggingface.co
+export TRANSFORMERS_OFFLINE=1
+export HF_DATASETS_OFFLINE=1
+export VLLM_USE_RUST_FRONTEND=0                # Python 前端更稳（工具调用/结构化输出）
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+export VLLM_LOGGING_LEVEL="${VLLM_LOGGING_LEVEL:-INFO}"
+export TOKENIZERS_PARALLELISM=false
+export VLLM_CONFIG_ROOT="$ROOT/cache/config/vllm"  # 禁用 usage_stats 写 ~/.config/vllm
+export FLASHINFER_WORKSPACE_BASE="$ROOT/cache"   # flashinfer JIT 缓存 -> cache/.cache/flashinfer（不写 ~/.cache）
+# ---- CUDA JIT 工具链：用 venv 内 torch 自带的 nvidia/cu13（不动系统 CUDA） ----
+NVROOT="$ROOT/.venv/lib/python3.12/site-packages/nvidia/cu13"
+if [ -x "$NVROOT/bin/nvcc" ]; then
+  export CUDA_HOME="$NVROOT"
+  export CUDA_PATH="$NVROOT"
+  export PATH="$NVROOT/bin:$ROOT/.venv/bin:$PATH"
+  export LD_LIBRARY_PATH="$NVROOT/lib:$NVROOT/lib64:${LD_LIBRARY_PATH:-}"
+  [ -e "$NVROOT/lib64" ] || ln -sfn lib "$NVROOT/lib64" 2>/dev/null || true
+fi
+mkdir -p "$ROOT/cache"/{triton,torch/inductor,torch/cuda,hf,vllm,tmp} "$ROOT/logs" "$ROOT/run"
+
+# ---- 组装参数 ----
+case "$MTP" in
+  mtp)  spec=(--speculative-config "{\"method\":\"mtp\",\"num_speculative_tokens\":${SPECTOK}}") ;;
+  none) spec=() ;;
+  *) echo "MTP: mtp 或 none" >&2; exit 1 ;;
+esac
+case "$VISION" in
+  off)  text=(--language-model-only) ;;
+  on)   text=() ;;
+  *) echo "VISION: on 或 off" >&2; exit 1 ;;
+esac
+case "$CORS" in
+  on)  cors=(--allowed-origins '["*"]') ;;
+  off) cors=() ;;
+  \[*) cors=(--allowed-origins "$CORS") ;;   # 自定义 JSON Origin 列表
+  *) echo "CORS: on、off 或 JSON 列表" >&2; exit 1 ;;
+esac
+case "$PTD" in
+  on)  ptd=(--enable-prompt-tokens-details) ;;
+  off) ptd=() ;;
+  *) echo "PTD: on 或 off" >&2; exit 1 ;;
+esac
+
+ARGS=(
+  "$MODEL"
+  --served-model-name "$NAME"
+  --host "$HOST" --port "$PORT"
+  --trust-remote-code
+  --quantization fp8
+  --max-model-len "$LEN"
+  --gpu-memory-utilization "$UTIL"
+  --max-num-seqs "$SEQS"
+  --max-num-batched-tokens "$BATCH"
+  --kv-cache-dtype "$KV"
+  --enable-prefix-caching
+  --engram-config "{\"cpu_offload\": ${ENG_CPU_OFFLOAD}, \"disk_offload\": ${ENG_DISK_OFFLOAD}}"
+  --reasoning-parser qwen4
+  --enable-auto-tool-choice --tool-call-parser qwen4
+  "${text[@]}" "${spec[@]}" "${cors[@]}" "${ptd[@]}" "$@"
+)
+
+echo ">>> model  : $MODEL"
+echo ">>> listen : $HOST:$PORT   (len=$LEN util=$UTIL seqs=$SEQS batch=$BATCH kv=$KV mtp=$MTP/$SPECTOK engram=cpu:$ENG_CPU_OFFLOAD,disk:$ENG_DISK_OFFLOAD vision=$VISION cors=$CORS ptd=$PTD)"
+echo ">>> log    : $SLOG   (sglang 格式)"
+echo ">>> raw log: $LOG"
+
+# ---- sglang 格式日志翻译器所需的环境（07-sglang-log.py） ----
+export Q4_LOG_HOST="$HOST" Q4_LOG_PORT="$PORT" Q4_LOG_MODEL_PATH="$MODEL" Q4_LOG_NAME="$NAME"
+export Q4_LOG_LEN="$LEN" Q4_LOG_CHUNK="$BATCH" Q4_LOG_MAXREQS="$SEQS" Q4_LOG_KV="$KV"
+export Q4_LOG_UTIL="$UTIL" Q4_LOG_SPECTOK="$SPECTOK" Q4_LOG_MTP="$MTP"
+export Q4_LOG_ENG_CPU="$ENG_CPU_OFFLOAD" Q4_LOG_ENG_DISK="$ENG_DISK_OFFLOAD"
+export Q4_LOG_FACTS="$ROOT/run/engine_facts.json"
+export Q4_LOG_RAW="$LOG"   # 原始输出由翻译器落盘（避免 tee 块缓冲扭曲时序）
+mkdir -p "$ROOT/run"
+
+# 生成启动脚本：vLLM 原始输出 → tee(raw log) → 翻译成 sglang 格式(launch log)
+CMD="$ROOT/run/serve-cmd.sh"
+{
+  echo '#!/usr/bin/env bash'
+  echo '# 由 scripts/04-serve.sh 自动生成：vLLM → sglang 格式日志管道'
+  echo 'set -uo pipefail'
+  printf 'exec %q serve' "$ROOT/.venv/bin/vllm"
+  printf ' %q' "${ARGS[@]}"
+  printf ' 2>&1 \\\n  | %q %q >> %q\n' \
+    "$ROOT/.venv/bin/python" "$ROOT/scripts/07-sglang-log.py" "$SLOG"
+} > "$CMD"
+chmod +x "$CMD"
+
+if [ "$FOREGROUND" = "1" ]; then
+  exec bash "$CMD"
+fi
+
+# 已在运行则不重复启动
+if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+  echo ">>> 已在运行 (pid $(cat "$PIDFILE"))；先 bash scripts/99-stop.sh" >&2; exit 1
+fi
+
+setsid nohup bash "$CMD" < /dev/null > /dev/null 2>&1 &
+echo $! > "$PIDFILE"
+echo ">>> pid $(cat "$PIDFILE")，等待就绪（最多 ${WAIT}s）..."
+
+for i in $(seq 1 "$WAIT"); do
+  if ! kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+    echo ">>> 进程已退出，尾部日志："; tail -40 "$LOG"; exit 1
+  fi
+  if curl -sf "http://$HOST:$PORT/health" >/dev/null 2>&1; then
+    echo ">>> 就绪 ✅  http://$HOST:$PORT/v1  (${i}s)"
+    curl -s "http://$HOST:$PORT/v1/models" | head -c 400; echo
+    exit 0
+  fi
+  [ $((i % 30)) -eq 0 ] && echo "    ... ${i}s  $(tail -c 200 "$LOG" | tr '\n' ' ' | tail -c 120)"
+  sleep 1
+done
+echo ">>> 超时未就绪，尾部日志：" >&2; tail -40 "$LOG"; exit 1

@@ -1,0 +1,13 @@
+# 本方案实测通过的版本组合（2026-12-05, CMP 170HX 80G, driver 615.71.09）
+vllm==0.35.0rc1.dev292+ge7aed8301
+torch==2.14.0+cu132
+transformers==5.25.1
+flashinfer-python==0.7.6.post1
+flashinfer-cubin==0.6.13
+ninja==1.13.2
+triton==3.8.0
+xgrammar==0.2.9
+numpy==2.3.5
+tokenizers==0.23.3
+huggingface-hub==2.6.0
+# python: 3.12.3

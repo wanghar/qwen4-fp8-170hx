@@ -1,0 +1,13 @@
+# 本项目生成物（都不要上传）
+.venv/
+.bootstrap/
+cache/
+logs/
+run/
+dl/
+models/
+config.env
+scripts/__pycache__/
+__pycache__/
+*.pyc
+*.log
