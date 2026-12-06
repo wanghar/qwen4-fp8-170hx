@@ -2,6 +2,9 @@
 
 # Qwen4-35B-A3B-FP8 on a single CMP 170HX (80 GB) with vLLM
 
+> Repo: <https://github.com/wanghar/qwen4-fp8-170hx>
+
+
 Run **Qwen4-35B-A3B-FP8** (56.03 GiB of weights) on **one CMP 170HX** (GA100 / sm_80 / 80 GB):
 FP8 weights stay resident in VRAM, the 19 GiB ngram (PLE) table lives in host RAM, fp8 KV cache,
 MTP speculative decoding, 262,144 context (1M-capable), OpenAI-compatible API.
@@ -98,7 +101,7 @@ modelscope download --model Qwen/Qwen4-35B-A3B-FP8 --local_dir /data/models/Qwen
 ### 3.3 Install and serve
 
 ```bash
-git clone <this-repo> qwen4-fp8-170hx && cd qwen4-fp8-170hx
+git clone https://github.com/wanghar/qwen4-fp8-170hx.git qwen4-fp8-170hx && cd qwen4-fp8-170hx
 
 cp config.env.example config.env
 vi config.env                    # at least set MODEL=/data/models/Qwen4-35B-A3B-FP8

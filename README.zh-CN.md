@@ -2,6 +2,9 @@
 
 # Qwen4-35B-A3B-FP8 单卡 CMP 170HX（80G）部署方案
 
+> 仓库地址：<https://github.com/wanghar/qwen4-fp8-170hx>
+
+
 在**一张 CMP 170HX（GA100 / sm_80 / 80 GB）** 上把 **Qwen4-35B-A3B-FP8**（56.03 GiB 权重）
 跑起来：**FP8 权重常驻显存、19 GiB 的 ngram(PLE) 表放进主机内存、fp8 KV cache、MTP 投机解码**，
 上下文 262,144（可开 1M），OpenAI 兼容 API。
@@ -96,7 +99,7 @@ hf download Qwen/Qwen4-35B-A3B-FP8 --local-dir /data/models/Qwen4-35B-A3B-FP8
 ### 3.3 安装 + 启动
 
 ```bash
-git clone <this-repo> qwen4-fp8-170hx && cd qwen4-fp8-170hx
+git clone https://github.com/wanghar/qwen4-fp8-170hx.git qwen4-fp8-170hx && cd qwen4-fp8-170hx
 
 cp config.env.example config.env
 vi config.env                    # 至少改 MODEL=/data/models/Qwen4-35B-A3B-FP8
