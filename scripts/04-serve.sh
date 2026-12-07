@@ -18,7 +18,10 @@ CONFIG="${CONFIG:-$ROOT/config.env}"
 [ -f "$CONFIG" ] && . "$CONFIG"
 
 MODEL="${MODEL:-$ROOT/models/Qwen4-35B-A3B-FP8}"   # 权重目录：可写在 config.env 里
-HOST="${HOST:-127.0.0.1}"
+# 绑定地址：默认 0.0.0.0（局域网可访问）；只想本机用就 HOST=127.0.0.1
+HOST="${HOST:-0.0.0.0}"
+# 本机探活/取指标统一走 loopback，绑 0.0.0.0 时也能可靠连通
+PROBE_HOST="${PROBE_HOST:-127.0.0.1}"
 PORT="${PORT:-8080}"
 NAME="${NAME:-qwen4-35b-fp8}"
 LEN="${LEN:-262144}"
@@ -128,7 +131,7 @@ echo ">>> log    : $SLOG   (sglang 格式)"
 echo ">>> raw log: $LOG"
 
 # ---- sglang 格式日志翻译器所需的环境（07-sglang-log.py） ----
-export Q4_LOG_HOST="$HOST" Q4_LOG_PORT="$PORT" Q4_LOG_MODEL_PATH="$MODEL" Q4_LOG_NAME="$NAME"
+export Q4_LOG_BIND_HOST="$HOST" Q4_LOG_HOST="$PROBE_HOST" Q4_LOG_PORT="$PORT" Q4_LOG_MODEL_PATH="$MODEL" Q4_LOG_NAME="$NAME"
 export Q4_LOG_LEN="$LEN" Q4_LOG_CHUNK="$BATCH" Q4_LOG_MAXREQS="$SEQS" Q4_LOG_KV="$KV"
 export Q4_LOG_UTIL="$UTIL" Q4_LOG_SPECTOK="$SPECTOK" Q4_LOG_MTP="$MTP"
 export Q4_LOG_ENG_CPU="$ENG_CPU_OFFLOAD" Q4_LOG_ENG_DISK="$ENG_DISK_OFFLOAD"
@@ -170,9 +173,9 @@ for i in $(seq 1 "$WAIT"); do
   if ! kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
     echo ">>> 进程已退出，尾部日志："; tail -40 "$LOG"; exit 1
   fi
-  if curl -sf "http://$HOST:$PORT/health" >/dev/null 2>&1; then
-    echo ">>> 就绪 ✅  http://$HOST:$PORT/v1  (${i}s)"
-    curl -s "http://$HOST:$PORT/v1/models" | head -c 400; echo
+  if curl -sf "http://$PROBE_HOST:$PORT/health" >/dev/null 2>&1; then
+    echo ">>> 就绪 ✅  http://$PROBE_HOST:$PORT/v1  (${i}s，监听 $HOST:$PORT)"
+    curl -s "http://$PROBE_HOST:$PORT/v1/models" | head -c 400; echo
     exit 0
   fi
   [ $((i % 30)) -eq 0 ] && echo "    ... ${i}s  $(tail -c 200 "$LOG" | tr '\n' ' ' | tail -c 120)"

@@ -57,7 +57,8 @@ import time
 import urllib.request
 
 TS = "[%Y-%m-%d %H:%M:%S]"
-HOST = os.environ.get("Q4_LOG_HOST", "127.0.0.1")
+HOST = os.environ.get("Q4_LOG_HOST", "127.0.0.1")          # 探活/取指标用 loopback
+BIND_HOST = os.environ.get("Q4_LOG_BIND_HOST", HOST)       # server_args 里展示的真实绑定地址
 PORT = os.environ.get("Q4_LOG_PORT", "8080")
 MODEL_PATH = os.environ.get("Q4_LOG_MODEL_PATH", "/media/hw/数据/models/Qwen4-35B-A3B-FP8")
 SERVED_NAME = os.environ.get("Q4_LOG_NAME", "qwen4-35b-fp8")
@@ -147,7 +148,7 @@ def render_server_args():
         f"mem_fraction_static={UTIL}",
         f"max_running_requests={MAXREQ}",
         f"chunked_prefill_size={CHUNK}",
-        f"host='{HOST}'",
+        f"host='{BIND_HOST}'",
         f"max_prefill_tokens={CHUNK}",
         "schedule_policy='fcfs'",
         "page_size=1",

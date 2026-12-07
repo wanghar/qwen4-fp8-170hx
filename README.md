@@ -378,3 +378,21 @@ sglang-compatible log plus dashboard.
 ## License
 
 MIT — see `LICENSE`.
+
+
+### Bind address
+
+The server listens on **`0.0.0.0:8080`** by default, so other machines on the LAN can reach
+`http://<host-ip>:8080/v1`. Health checks, metrics scraping and the dashboard all talk to
+`127.0.0.1` internally (loopback), so nothing breaks if you keep it local.
+
+`PORT` and `HOST` are still overridable:
+
+```bash
+HOST=127.0.0.1 bash scripts/04-serve.sh     # loopback only
+PORT=9000 bash scripts/04-serve.sh          # different port
+```
+
+vLLM itself has **no authentication**. If the machine is on an untrusted network, either bind
+loopback (`HOST=127.0.0.1`) or make sure the firewall only lets trusted hosts reach 8080
+(`sudo ufw allow from 192.168.0.0/24 to any port 8080 proto tcp`).

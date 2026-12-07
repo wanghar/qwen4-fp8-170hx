@@ -366,3 +366,19 @@ sglang 同款日志与面板。
 ## License
 
 MIT，见 `LICENSE`。
+
+
+### 绑定地址
+
+服务默认监听 **`0.0.0.0:8080`**，所以局域网内其它机器可以直接访问 `http://<本机IP>:8080/v1`。
+健康检查、指标抓取和面板内部一律走 `127.0.0.1`（loopback），只在本机用也不会出问题。
+
+`PORT` 与 `HOST` 仍可覆盖：
+
+```bash
+HOST=127.0.0.1 bash scripts/04-serve.sh     # 只监听本机
+PORT=9000 bash scripts/04-serve.sh          # 换端口
+```
+
+vLLM 本身**没有鉴权**。如果机器处在不受信任的网络里，要么绑回 loopback（`HOST=127.0.0.1`），
+要么在防火墙上只放行可信网段（`sudo ufw allow from 192.168.0.0/24 to any port 8080 proto tcp`）。
