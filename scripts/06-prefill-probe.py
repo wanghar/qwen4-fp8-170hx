@@ -17,7 +17,7 @@ import uuid
 
 import os
 
-PORT = os.environ.get("PORT", "18000")
+PORT = os.environ.get("PORT", "8080")
 BASE = os.environ.get("BASE_URL", f"http://127.0.0.1:{PORT}/v1/chat/completions")
 MODEL = os.environ.get("NAME", "qwen4-35b-fp8")
 WORDS = (

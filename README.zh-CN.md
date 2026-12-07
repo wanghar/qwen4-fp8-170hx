@@ -13,7 +13,7 @@
 `rm -rf` 就是完整回滚。
 
 ```
-服务      http://127.0.0.1:18000/v1        （OpenAI 兼容，模型名 qwen4-35b-fp8）
+服务      http://127.0.0.1:8080/v1        （OpenAI 兼容，模型名 qwen4-35b-fp8）
 面板      http://127.0.0.1:8093/           （实时状态/吞吐/KV/GPU/CPU/磁盘）
 日志      logs/launch_qwen4.log            （sglang 同款格式）+ logs/serve.log（原始输出）
 ```
@@ -111,7 +111,7 @@ bash serve.sh                    # 后台启动并等就绪（首次 13~15 分�
 ### 3.4 验证
 
 ```bash
-curl -s http://127.0.0.1:18000/v1/chat/completions -H 'Content-Type: application/json' -d '{
+curl -s http://127.0.0.1:8080/v1/chat/completions -H 'Content-Type: application/json' -d '{
   "model": "qwen4-35b-fp8",
   "messages": [{"role":"user","content":"用一句话说明你是什么模型，并计算 17*23。"}],
   "max_tokens": 128, "temperature": 0,
@@ -134,7 +134,7 @@ KV 池因此略减（见 §4）。
 
 ```bash
 IMG=$(base64 -w0 photo.jpg)
-curl -s http://127.0.0.1:18000/v1/chat/completions -H 'Content-Type: application/json' -d '{
+curl -s http://127.0.0.1:8080/v1/chat/completions -H 'Content-Type: application/json' -d '{
   "model": "qwen4-35b-fp8",
   "messages": [{"role":"user","content":[
     {"type":"image_url","image_url":{"url":"data:image/jpeg;base64,'"$IMG"'"}},
@@ -197,7 +197,7 @@ prefill 反而快 20~30%。
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `MODEL` | `models/Qwen4-35B-A3B-FP8` | 权重目录（**必填**） |
-| `PORT` / `HOST` | `18000` / `127.0.0.1` | 监听地址；服务无鉴权，别绑 0.0.0.0 暴露公网 |
+| `PORT` / `HOST` | `8080` / `127.0.0.1` | 监听地址；服务无鉴权，别绑 0.0.0.0 暴露公网 |
 | `LEN` | `262144` | 上下文。`1048576` = 原生 1M（并发 9.28× → 2.3×） |
 | `UTIL` | `0.92` | 显存占比 |
 | `SEQS` / `BATCH` | `8` / `8192` | 最大并发 / 每步 token 预算 |

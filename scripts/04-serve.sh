@@ -19,7 +19,7 @@ CONFIG="${CONFIG:-$ROOT/config.env}"
 
 MODEL="${MODEL:-$ROOT/models/Qwen4-35B-A3B-FP8}"   # 权重目录：可写在 config.env 里
 HOST="${HOST:-127.0.0.1}"
-PORT="${PORT:-18000}"
+PORT="${PORT:-8080}"
 NAME="${NAME:-qwen4-35b-fp8}"
 LEN="${LEN:-262144}"
 UTIL="${UTIL:-0.92}"

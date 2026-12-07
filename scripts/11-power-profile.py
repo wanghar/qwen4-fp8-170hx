@@ -30,7 +30,7 @@ import time
 import urllib.error
 import urllib.request
 
-BASE = os.environ.get("BASE_URL", "http://127.0.0.1:18000/v1/chat/completions")
+BASE = os.environ.get("BASE_URL", "http://127.0.0.1:8080/v1/chat/completions")
 MODEL = os.environ.get("NAME", "qwen4-35b-fp8")
 
 

@@ -3,13 +3,13 @@
 """
 Model State Dashboard —— 仿 UI_AI.png 式样的本地大模型监控 UI
 ================================================================
-本机 vLLM 服务 (Qwen4-35B-A3B-FP8 + MTP, 127.0.0.1:18000) 的实时监控面板。
+本机 vLLM 服务 (Qwen4-35B-A3B-FP8 + MTP, 127.0.0.1:8080) 的实时监控面板。
 UI 与 sglang 那套面板完全一致，只把后端与字段适配到 vLLM。
 
 用法:
     python3 ~/qwen4-fp8-170hx/dashboard.py         # 默认 http://127.0.0.1:8093
     DASH_PORT=9000 python3 ~/qwen4-fp8-170hx/dashboard.py
-    SGLANG_BASE=http://127.0.0.1:18000 python3 ~/qwen4-fp8-170hx/dashboard.py
+    SGLANG_BASE=http://127.0.0.1:8080 python3 ~/qwen4-fp8-170hx/dashboard.py
 
 纯 Python 标准库实现，无需额外依赖。
 数据源:
@@ -41,7 +41,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 PORT = int(os.environ.get("DASH_PORT", "8093"))
 HOST = os.environ.get("DASH_HOST", "127.0.0.1")
 
-SGLANG = {"base": os.environ.get("SGLANG_BASE", "http://127.0.0.1:18000"), "model": None}
+SGLANG = {"base": os.environ.get("SGLANG_BASE", "http://127.0.0.1:8080"), "model": None}
 # 引擎事实（权重/KV 显存、token 池、mamba 块大小）由日志翻译器启动时写入
 FACTS_PATH = os.environ.get("Q4_FACTS", os.path.join(os.path.dirname(os.path.abspath(__file__)), "run", "engine_facts.json"))
 SGLANG_LOCK = threading.Lock()

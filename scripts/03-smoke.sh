@@ -9,7 +9,7 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CONFIG="${CONFIG:-$ROOT/config.env}"
 [ -f "$CONFIG" ] && . "$CONFIG"
-PORT="${PORT:-18000}"
+PORT="${PORT:-8080}"
 NAME="${NAME:-qwen4-35b-fp8}"
 LOG="$ROOT/logs/serve-8192.log"
 

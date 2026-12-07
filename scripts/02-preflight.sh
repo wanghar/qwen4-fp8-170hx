@@ -18,7 +18,7 @@ CONFIG="${CONFIG:-$ROOT/config.env}"
 [ -f "$CONFIG" ] && . "$CONFIG"
 
 MODEL="${MODEL:-$ROOT/models/Qwen4-35B-A3B-FP8}"
-PORT="${PORT:-18000}"
+PORT="${PORT:-8080}"
 MIN_DISK_GB="${MIN_DISK_GB:-20}"
 MIN_MEM_GB="${MIN_MEM_GB:-18}"
 fail=0
@@ -95,7 +95,7 @@ if ! command -v nvidia-smi >/dev/null 2>&1; then bad "没有 nvidia-smi（装驱
 fi
 
 say "== 2. 端口 =="
-for p in "$PORT" 3080 8080; do
+for p in "$PORT" 3080; do
   n=$(ss -lnt "sport = :$p" 2>/dev/null | tail -n +2 | wc -l)
   if [ "$p" = "$PORT" ]; then
     if [ "$n" -eq 0 ]; then ok "端口 $p 空闲"

@@ -10,7 +10,7 @@
 #   bash scripts/09-dashboard.sh status    # 查看
 #   DASH_PORT=8094 bash scripts/09-dashboard.sh start
 #
-# 数据源全部来自本项目服务：http://127.0.0.1:18000/metrics（推理引擎）+ nvidia-smi + /proc；
+# 数据源全部来自本项目服务：http://127.0.0.1:8080/metrics（推理引擎）+ nvidia-smi + /proc；
 # 权重/KV 显存、token 池等静态事实来自 run/engine_facts.json（由 07-sglang-log.py 启动时写入）。
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -18,7 +18,7 @@ CONFIG="${CONFIG:-$ROOT/config.env}"
 [ -f "$CONFIG" ] && . "$CONFIG"
 PORT="${DASH_PORT:-8093}"
 HOST="${DASH_HOST:-127.0.0.1}"
-BASE="${SGLANG_BASE:-http://127.0.0.1:18000}"
+BASE="${SGLANG_BASE:-http://127.0.0.1:8080}"
 PIDF="$ROOT/run/dashboard.pid"
 LOG="$ROOT/logs/dashboard.log"
 mkdir -p "$ROOT/run" "$ROOT/logs"

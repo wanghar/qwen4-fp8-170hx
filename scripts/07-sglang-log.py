@@ -58,7 +58,7 @@ import urllib.request
 
 TS = "[%Y-%m-%d %H:%M:%S]"
 HOST = os.environ.get("Q4_LOG_HOST", "127.0.0.1")
-PORT = os.environ.get("Q4_LOG_PORT", "18000")
+PORT = os.environ.get("Q4_LOG_PORT", "8080")
 MODEL_PATH = os.environ.get("Q4_LOG_MODEL_PATH", "/media/hw/数据/models/Qwen4-35B-A3B-FP8")
 SERVED_NAME = os.environ.get("Q4_LOG_NAME", "qwen4-35b-fp8")
 CTX = os.environ.get("Q4_LOG_LEN", "262144")

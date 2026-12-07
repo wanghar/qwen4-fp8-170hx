@@ -13,7 +13,7 @@ No docker, no CUDA compilation, no sudo, no changes to the system python — eve
 directory, and `rm -rf` of that directory is the complete rollback.
 
 ```
-service    http://127.0.0.1:18000/v1        (OpenAI-compatible, model name qwen4-35b-fp8)
+service    http://127.0.0.1:8080/v1        (OpenAI-compatible, model name qwen4-35b-fp8)
 dashboard  http://127.0.0.1:8093/           (live state / throughput / KV / GPU / CPU / disk)
 logs       logs/launch_qwen4.log            (sglang-compatible format) + logs/serve.log (raw vLLM)
 ```
@@ -113,7 +113,7 @@ bash serve.sh                    # start in background and wait (13-15 min cold,
 ### 3.4 Verify
 
 ```bash
-curl -s http://127.0.0.1:18000/v1/chat/completions -H 'Content-Type: application/json' -d '{
+curl -s http://127.0.0.1:8080/v1/chat/completions -H 'Content-Type: application/json' -d '{
   "model": "qwen4-35b-fp8",
   "messages": [{"role":"user","content":"What model are you? Also compute 17*23."}],
   "max_tokens": 128, "temperature": 0,
@@ -136,7 +136,7 @@ The vision tower adds 0.84 GiB of weights, so the KV pool shrinks a little (see 
 
 ```bash
 IMG=$(base64 -w0 photo.jpg)
-curl -s http://127.0.0.1:18000/v1/chat/completions -H 'Content-Type: application/json' -d '{
+curl -s http://127.0.0.1:8080/v1/chat/completions -H 'Content-Type: application/json' -d '{
   "model": "qwen4-35b-fp8",
   "messages": [{"role":"user","content":[
     {"type":"image_url","image_url":{"url":"data:image/jpeg;base64,'"$IMG"'"}},
@@ -200,7 +200,7 @@ uses the **unpatched official implementation with FP8** and is still 20-30 % fas
 | Variable | Default | Meaning |
 |---|---|---|
 | `MODEL` | `models/Qwen4-35B-A3B-FP8` | weight directory (**required**) |
-| `PORT` / `HOST` | `18000` / `127.0.0.1` | listen address; there is no auth, never bind 0.0.0.0 on a public host |
+| `PORT` / `HOST` | `8080` / `127.0.0.1` | listen address; there is no auth, never bind 0.0.0.0 on a public host |
 | `LEN` | `262144` | context length. `1048576` = native 1M (concurrency 9.28× → 2.3×) |
 | `UTIL` | `0.92` | GPU memory utilization |
 | `SEQS` / `BATCH` | `8` / `8192` | max concurrent requests / per-step token budget |
