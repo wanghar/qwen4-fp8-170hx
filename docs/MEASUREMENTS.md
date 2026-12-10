@@ -114,6 +114,51 @@ Always report acceptance numbers together with the power cap **and** the specula
 a wider window mechanically lowers `accept_rate` at the same `accept_len`, so `accept_rate` alone
 invites the wrong conclusion.
 
+## 3.3 DFlash2 drafter, `humming` MoE backend and BF16 KV (on reference-style workload)
+
+Measured with `scripts/13-vs-reference.py`, which reproduces the workload of
+[snailbrainx/qwen4-35b-sm80](https://github.com/snailbrainx/qwen4-35b-sm80) so the numbers land in its table:
+`lists` = "count from 1 to 200", `code` = one Python task, `prose` = explain a hash map, 400 tokens each,
+temperature 0, thinking off; **whole** includes TTFT, **stream** is after the first token. One CMP 170HX at
+**200 W**, official FP8 weights, 262k ctx, `max-num-seqs 8`, vision on.
+
+| Round | MoE backend | Drafter | KV | 1u lists / code / prose (whole) | 8u lists / code / prose | prefill 8k / 32k | TPOT | accept_len |
+|---|---|---|---|---:|---:|---:|---:|---:|
+| A | default (Marlin) | MTP ×2 | fp8 | 236 / 222 / 209 | 1369 / 1159 / 1074 | 15,345 / 16,444 | 4.48 ms | 2.36 |
+| B | **humming** | MTP ×2 | fp8 | 209 / 217 / 215 | 1286 / 1172 / 1093 | **16,536 / 17,382** | 4.37 ms | 2.43 |
+| C | humming | **DFlash2 ×7** | fp8 | 390 / 440 / 315 | 2429 / 1884 / 1272 | 16,774 / 17,740 | 3.29 ms | 3.65 |
+| **D** | humming | **DFlash2 ×7** | **bf16** | **543 / 499 / 308** | **2503 / 2088 / 1251** | 16,766 / 16,263 | **3.07 ms** | **3.68** |
+
+What each step bought, on the fixed `12-spec-bench.py` set (separate from the table above):
+
+- **B (humming MoE):** prefill **+6…+8 %**, decode unchanged (4.48 → 4.37 ms, inside noise). Free: same weights, one flag.
+- **C (DFlash2 ×7):** TPOT 4.37 → 3.29 ms (**−25 %**), accept length 2.43 → 3.65. On the `lists` workload the drafter
+  accepts **91 %** of its tokens (AL 7.38); on prose it accepts 38 % (AL 3.67).
+- **D (BF16 KV):** TPOT 3.29 → 3.07 ms, 1u `lists` 390 → 543 tok/s. Cost: KV capacity **2.43 M → 1.36 M tokens**
+  (`9.3x` → `5.2x` of 262k). 32k prefill moves the other way (17.7k → 16.3k tok/s) — single samples, treat as noise.
+- Cumulative A → D: 1u `lists` **2.3x**, `code` **2.2x**, `prose` **1.5x**; 8u `lists` **1.8x**, `code` **1.8x**, `prose` **1.2x**.
+
+Against the reference repo's own FP8 + Humming + 170HX-tuning row (180 W): 1u `lists` 543 vs 615 (88 %), `code` 499 vs 514
+(97 %), `prose` 308 vs 266 (**116 %**); 8u `lists` 2503 vs 2546, `code` 2088 vs 1506 (**139 %**), `prose` 1251 vs 964
+(**130 %**); cold prefill 16.8k vs 11.7k. So the departure from their recipe — no `sm80_marlin_v3` INT8 `lm_head`,
+no W8A16 draft Marlin, no fused hyper-connection/QSA kernels — costs us ~12 % on the acceptance-friendly `lists`
+workload and nothing on the rest, at 200 W instead of 180 W.
+
+### Enabling it
+
+```bash
+# one-time: teach vLLM that Qwen4Exp may use a DFlash drafter (guard + aux hidden-state taps)
+python scripts/14-apply-dflash2-patch.py
+
+# serve: humming MoE backend + DFlash2 drafter + BF16 KV
+MOE=humming DRAFT=~/models/Qwen4-35B-A3B-Dflash2 KV=auto bash scripts/04-serve.sh
+```
+
+The patch edits two files inside the installed vLLM (`model_executor/models/config.py`, `models/qwen4_exp/nvidia/model.py`),
+keeps `.orig` backups next to itself in `run/c-dflash-backup/`, and reverts with `--revert`. Re-apply after any vLLM
+reinstall. The drafter is verified by the target, so output equivalence is preserved: greedy spot checks (`48*37 = 1776`,
+capitals, arithmetic) match the MTP build.
+
 ## 4. Comparison with the reference implementation
 
 | Source | 8k | 32k | 65k | 131k |

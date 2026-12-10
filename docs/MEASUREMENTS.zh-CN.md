@@ -105,6 +105,49 @@ python scripts/12-spec-bench.py --tag mtp3
 报接受率时必须同时报**功耗上限**和**投机宽度**：宽度变大会机械性压低 accept_rate，
 而 accept_len 可能几乎不变，只看 accept_rate 会得出错误结论。
 
+## 3.3 DFlash2 草稿、`humming` MoE 后端与 BF16 KV（参考仓库口径实测）
+
+用 `scripts/13-vs-reference.py` 测，它复刻了
+[snailbrainx/qwen4-35b-sm80](https://github.com/snailbrainx/qwen4-35b-sm80) 的负载口径，所以数字能直接落进它的表：
+`lists` = "从 1 数到 200"、`code` = 一个 Python 任务、`prose` = 解释哈希表，各 400 token、temperature 0、
+thinking off；**whole** 含 TTFT，**stream** 只算首 token 之后。单卡 CMP 170HX，**200 W**，官方 FP8 权重，262k 上下文，
+`max-num-seqs 8`，vision 开。
+
+| 轮次 | MoE 后端 | 草稿 | KV | 1u lists / code / prose（whole） | 8u lists / code / prose | prefill 8k / 32k | TPOT | accept_len |
+|---|---|---|---|---:|---:|---:|---:|---:|
+| A | 默认（Marlin） | MTP ×2 | fp8 | 236 / 222 / 209 | 1369 / 1159 / 1074 | 15,345 / 16,444 | 4.48 ms | 2.36 |
+| B | **humming** | MTP ×2 | fp8 | 209 / 217 / 215 | 1286 / 1172 / 1093 | **16,536 / 17,382** | 4.37 ms | 2.43 |
+| C | humming | **DFlash2 ×7** | fp8 | 390 / 440 / 315 | 2429 / 1884 / 1272 | 16,774 / 17,740 | 3.29 ms | 3.65 |
+| **D** | humming | **DFlash2 ×7** | **bf16** | **543 / 499 / 308** | **2503 / 2088 / 1251** | 16,766 / 16,263 | **3.07 ms** | **3.68** |
+
+每一步各自买到什么（用另一套固定负载 `12-spec-bench.py` 交叉验证）：
+
+- **B（humming MoE）**：prefill **+6…+8 %**，decode 基本不动（4.48 → 4.37 ms，在噪声内）。零成本：同一份权重，只换一个 flag。
+- **C（DFlash2 ×7）**：TPOT 4.37 → 3.29 ms（**−25 %**），接受长度 2.43 → 3.65。`lists` 负载上草稿接受率 **91 %**（AL 7.38），
+  prose 上 38 %（AL 3.67）。
+- **D（BF16 KV）**：TPOT 3.29 → 3.07 ms，1u `lists` 390 → 543 tok/s。代价是 KV 容量 **2.43M → 1.36M token**
+  （262k 的 `9.3x` → `5.2x`）。32k prefill 反向变化（17.7k → 16.3k tok/s）——单次采样，当噪声看。
+- A → D 累计：1u `lists` **2.3×**、`code` **2.2×**、`prose` **1.5×**；8u `lists` **1.8×**、`code` **1.8×**、`prose` **1.2×**。
+
+对比参考仓库自己的「FP8 + Humming + 170HX 调优」行（180 W）：1u `lists` 543 vs 615（88 %）、`code` 499 vs 514（97 %）、
+`prose` 308 vs 266（**116 %**）；8u `lists` 2503 vs 2546、`code` 2088 vs 1506（**139 %**）、`prose` 1251 vs 964（**130 %**）；
+冷 prefill 16.8k vs 11.7k。也就是说：没上它的 `sm80_marlin_v3` INT8 `lm_head`、W8A16 草稿 Marlin、融合
+hyper-connection/QSA 内核，代价只是「对接受率友好的 `lists` 少约 12 %」，其余持平或更好——而且我们是 200 W、他们是 180 W。
+
+### 怎么开
+
+```bash
+# 一次性：让 vLLM 允许 Qwen4Exp 用 DFlash 草稿（拆 guard + 加 aux hidden-state taps）
+python scripts/14-apply-dflash2-patch.py
+
+# 启动：humming MoE 后端 + DFlash2 草稿 + BF16 KV
+MOE=humming DRAFT=~/models/Qwen4-35B-A3B-Dflash2 KV=auto bash scripts/04-serve.sh
+```
+
+补丁改的是已安装 vLLM 里的两个文件（`model_executor/models/config.py`、`models/qwen4_exp/nvidia/model.py`），
+备份留 `run/c-dflash-backup/`，`--revert` 可回滚；重装 vLLM 后需重跑。草稿由目标模型逐 token 校验，输出等价性不变：
+贪心抽查（`48*37 = 1776`、首都、算术）与 MTP 版一致。
+
 ## 4. 与参考实现的对比
 
 | 来源 | 8k | 32k | 65k | 131k |

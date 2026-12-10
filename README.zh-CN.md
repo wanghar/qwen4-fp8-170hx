@@ -293,6 +293,8 @@ qwen4-fp8-170hx/
 │   ├── 10-log-parity.py      # 日志格式逐字段自检
 │   ├── 11-power-profile.py   # 一张表打印 功耗墙 + 时钟 + prefill + TPOT
 │   ├── 12-spec-bench.py      # 指定投机宽度下的接受长度 + TPOT
+│   ├── 13-vs-reference.py    # 复刻 snailbrainx/qwen4-35b-sm80 的负载，数字可直接对比
+│   ├── 14-apply-dflash2-patch.py  # 让 vLLM 的 Qwen4Exp 支持 DFlash2 草稿（可回滚）
 │   ├── 99-stop.sh            # 停服 + 等显存释放
 │   └── 98-teardown.sh        # 完整回滚（停 + 删目录）
 ├── docs/

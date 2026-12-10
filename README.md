@@ -299,6 +299,8 @@ qwen4-fp8-170hx/
 │   ├── 10-log-parity.py      # field-by-field log format self-check
 │   ├── 11-power-profile.py   # power cap + clock + prefill + TPOT in one table
 │   ├── 12-spec-bench.py      # acceptance length + TPOT at a given speculative width
+│   ├── 13-vs-reference.py    # the workload of snailbrainx/qwen4-35b-sm80, so numbers are comparable
+│   ├── 14-apply-dflash2-patch.py  # let vLLM's Qwen4Exp use the DFlash2 drafter (reversible)
 │   ├── 99-stop.sh            # stop + wait for VRAM release
 │   └── 98-teardown.sh        # full rollback (stop + delete directory)
 ├── docs/
