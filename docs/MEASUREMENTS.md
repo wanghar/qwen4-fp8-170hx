@@ -155,8 +155,12 @@ workload and nothing on the rest, at 200 W instead of 180 W.
 # one-time: teach vLLM that Qwen4Exp may use a DFlash drafter (guard + aux hidden-state taps)
 python scripts/14-apply-dflash2-patch.py
 
-# serve: humming MoE backend + DFlash2 drafter + BF16 KV
-MOE=humming DRAFT=~/models/Qwen4-35B-A3B-Dflash2 KV=auto bash scripts/04-serve.sh
+# serve — this is now the default profile (humming + DFlash2 + BF16 KV)
+bash scripts/04-serve.sh
+
+# fall back to MTP-2, or ask for the bigger fp8 KV pool:
+DRAFT= bash scripts/04-serve.sh
+KV=fp8_e4m3 bash scripts/04-serve.sh
 ```
 
 The patch edits two files inside the installed vLLM (`model_executor/models/config.py`, `models/qwen4_exp/nvidia/model.py`),

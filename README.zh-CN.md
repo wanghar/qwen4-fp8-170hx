@@ -6,7 +6,7 @@
 
 
 在**一张 CMP 170HX（GA100 / sm_80 / 80 GB）** 上把 **Qwen4-35B-A3B-FP8**（56.03 GiB 权重）
-跑起来：**FP8 权重常驻显存、19 GiB 的 ngram(PLE) 表放进主机内存、fp8 KV cache、MTP 投机解码、
+跑起来：**FP8 权重常驻显存、19 GiB 的 ngram(PLE) 表放进主机内存、BF16 KV cache、DFlash2 草稿（MTP 可退回）、
 图像输入**，上下文 262,144（可开 1M），OpenAI 兼容 API。
 
 不依赖 docker、不需要编译 CUDA kernel、不 sudo、不改系统 python —— 全部装在一个目录里，
@@ -201,8 +201,10 @@ prefill 反而快 20~30%。
 | `LEN` | `262144` | 上下文。`1048576` = 原生 1M（并发 9.28× → 2.3×） |
 | `UTIL` | `0.92` | 显存占比 |
 | `SEQS` / `BATCH` | `8` / `8192` | 最大并发 / 每步 token 预算 |
-| `KV` | `fp8_e4m3` | `auto` 回 bf16（KV 池减半，精度略升） |
-| `MTP` / `SPECTOK` | `mtp` / `2` | MTP 投机解码；`MTP=none` 关闭 |
+| `KV` | `auto`(bf16) | 1.36M token 池、decode 更快；`fp8_e4m3` 池翻倍到 2.43M |
+| `DRAFT` / `DFLASH_TOK` | DFlash2 目录 / `7` | 默认启用 DFlash2 草稿；`DRAFT=` 退回 MTP |
+| `MTP` / `SPECTOK` | `mtp` / `2` | MTP 投机解码（`DRAFT` 为空时使用）；`MTP=none` 关闭 |
+| `MOE` | `humming` | sm_80 FP8 MoE 后端：`humming`（默认，prefill +6~8%）/ `auto`(Marlin) / `marlin` |
 | `ENG_CPU_OFFLOAD` | `true` | ngram 表 pin 主机内存（本方案要求） |
 | `ENG_DISK_OFFLOAD` | `false` | 改 `true`：按步从权重文件读，省 19 GiB 主机内存、慢一些 |
 | `VISION` | `on` | `on` = 支持图像输入（多占 0.84 GiB 显存、少 6.5 万 KV token）；`off` = `--language-model-only` |

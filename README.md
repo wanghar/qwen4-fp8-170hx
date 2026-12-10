@@ -7,7 +7,8 @@
 
 Run **Qwen4-35B-A3B-FP8** (56.03 GiB of weights) on **one CMP 170HX** (GA100 / sm_80 / 80 GB):
 FP8 weights stay resident in VRAM, the 19 GiB ngram (PLE) table lives in host RAM, fp8 KV cache,
-MTP speculative decoding, **image input**, 262,144 context (1M-capable), OpenAI-compatible API.
+a **DFlash2 drafter** (`humming` MoE backend, BF16 KV by default), MTP as a fallback, **image input**,
+262,144 context (1M-capable), OpenAI-compatible API.
 
 No docker, no CUDA compilation, no sudo, no changes to the system python — everything lives in one
 directory, and `rm -rf` of that directory is the complete rollback.
@@ -204,8 +205,10 @@ uses the **unpatched official implementation with FP8** and is still 20-30 % fas
 | `LEN` | `262144` | context length. `1048576` = native 1M (concurrency 9.28× → 2.3×) |
 | `UTIL` | `0.92` | GPU memory utilization |
 | `SEQS` / `BATCH` | `8` / `8192` | max concurrent requests / per-step token budget |
-| `KV` | `fp8_e4m3` | `auto` falls back to bf16 (KV pool halves, slightly better precision) |
-| `MTP` / `SPECTOK` | `mtp` / `2` | MTP speculative decoding; `MTP=none` disables it |
+| `KV` | `auto` (bf16) | 1.36 M-token pool, faster decode; `fp8_e4m3` doubles the pool to 2.43 M |
+| `DRAFT` / `DFLASH_TOK` | the DFlash2 folder / `7` | DFlash2 drafter (default); `DRAFT=` falls back to MTP |
+| `MTP` / `SPECTOK` | `mtp` / `2` | MTP speculative decoding, used when `DRAFT` is empty; `MTP=none` disables it |
+| `MOE` | `humming` | sm_80 FP8 MoE backend: `humming` (default, +6-8 % prefill), `auto` (Marlin), `marlin` |
 | `ENG_CPU_OFFLOAD` | `true` | pin the ngram table in host RAM (required by this recipe) |
 | `ENG_DISK_OFFLOAD` | `false` | `true` reads it from the weight file per step: saves 19 GiB host RAM, slower |
 | `VISION` | `on` | `on` = image input (+0.84 GiB VRAM, −64.6k KV tokens); `off` = `--language-model-only` |

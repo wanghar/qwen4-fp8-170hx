@@ -145,8 +145,12 @@ hyper-connection/QSA 内核，代价只是「对接受率友好的 `lists` 少�
 # 一次性：让 vLLM 允许 Qwen4Exp 用 DFlash 草稿（拆 guard + 加 aux hidden-state taps）
 python scripts/14-apply-dflash2-patch.py
 
-# 启动：humming MoE 后端 + DFlash2 草稿 + BF16 KV
-MOE=humming DRAFT=~/models/Qwen4-35B-A3B-Dflash2 KV=auto bash scripts/04-serve.sh
+# 启动：现在是默认档（humming + DFlash2 + BF16 KV）
+bash scripts/04-serve.sh
+
+# 退回 MTP×2，或要更大的 fp8 KV 池：
+DRAFT= bash scripts/04-serve.sh
+KV=fp8_e4m3 bash scripts/04-serve.sh
 ```
 
 补丁改的是已安装 vLLM 里的两个文件（`model_executor/models/config.py`、`models/qwen4_exp/nvidia/model.py`），

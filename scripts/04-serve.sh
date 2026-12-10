@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # 启动 Qwen4-35B-A3B-FP8 (vLLM / 单卡 CMP 170HX 80G / FP8 + ngram 表 pin 主机内存)
 #
-#   bash scripts/04-serve.sh                     # 正式档（262k ctx + MTP 投机 + fp8 KV），后台启动
+#   bash scripts/04-serve.sh                     # 正式档：DFlash2×7 草稿 + humming MoE + bf16 KV（推荐），后台启动
+#   DRAFT= bash scripts/04-serve.sh              # 退回 MTP×2（不加载外部草稿，KV 也随之走默认 bf16）
+#   KV=fp8_e4m3 bash scripts/04-serve.sh         # 想要 >1.4M token 的 KV 池时（decode 略慢）
 #   FOREGROUND=1 bash scripts/04-serve.sh        # 前台启动（调试用，Ctrl-C 退出）
-#   LEN=8192 SPEC=none bash scripts/04-serve.sh  # 冒烟档
+#   LEN=8192 DRAFT= bash scripts/04-serve.sh     # 冒烟档
 #
 # 可用环境变量：MODEL PORT HOST LEN UTIL SEQS BATCH KV MTP SPECTOK VISION NAME CORS PTD
 # 所有 cache 落在本目录 cache/ 下，不写 ~/.cache；不碰任何既有服务。
@@ -21,11 +23,11 @@ LEN="${LEN:-262144}"
 UTIL="${UTIL:-0.92}"
 SEQS="${SEQS:-8}"
 BATCH="${BATCH:-8192}"
-KV="${KV:-fp8_e4m3}"          # fp8_e4m3 | auto(=bf16) | bf16
+KV="${KV:-auto}"              # auto(=bf16，默认) | fp8_e4m3 | bf16 —— 默认档 decode 更快，KV 池 1.36M token
 MTP="${MTP:-mtp}"             # mtp | none  (vLLM 的 MTP 投机解码头)
 SPECTOK="${SPECTOK:-2}"
-MOE="${MOE:-auto}"            # auto | humming | marlin | default：sm_80 上 FP8 MoE 的内核后端
-DRAFT="${DRAFT:-}"            # DFlash2 草稿模型目录；设了就用 method=dflash（替代 mtp）
+MOE="${MOE:-humming}"         # humming(默认，prefill +6~8%) | auto | marlin | default：sm_80 FP8 MoE 后端
+DRAFT="${DRAFT:-/media/hw/数据/models/Qwen4-35B-A3B-Dflash2}"  # 默认 DFlash2 草稿；DRAFT= 退回 MTP
 DFLASH_TOK="${DFLASH_TOK:-7}" # DFlash2 每步草稿 token 数
 VISION="${VISION:-on}"        # on = 加载 vision 权重（支持图像输入，DSH read_image 需要）；off = 纯文本（--language-model-only，省显存）
 CORS="${CORS:-on}"            # on = --allowed-origins '["*"]'：浏览器测速工具（本地大模型推理速度测试工具.html）需要跨域访问；
@@ -43,6 +45,18 @@ ensure_model_mount || {
   echo ">>> 权重目录不可用，已中止启动。修好挂载后重试。" >&2
   exit 1
 }
+
+# DFlash2 前置检查：草稿目录在不在、vLLM 侧补丁打了没（没打会在引擎配置阶段报 NotImplementedError）
+if [ -n "$DRAFT" ]; then
+  if [ ! -f "$DRAFT/config.json" ]; then
+    echo ">>> DRAFT=$DRAFT 不可用（缺 config.json）。检查挂载，或用 DRAFT= 退回 MTP/2。" >&2; exit 1
+  fi
+  if ! grep -q "qwen4-dflash-taps" "$ROOT/.venv/lib/python3.12/site-packages/vllm/models/qwen4_exp/nvidia/model.py" 2>/dev/null; then
+    echo ">>> 已安装的 vLLM 还没有 DFlash2 补丁（重装/升级后需重跑）：" >&2
+    echo "    .venv/bin/python run/c-dflash-backup/apply.py      # 或者用 DRAFT= 退回 MTP/2" >&2
+    exit 1
+  fi
+fi
 
 LOG="$ROOT/logs/serve$( [ "$LEN" = "262144" ] && echo "" || echo "-$LEN" ).log"
 # sglang 格式日志（与 ~/deploy/logs/launch_a100.log 同款，由 scripts/07-sglang-log.py 生成）
