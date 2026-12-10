@@ -120,7 +120,7 @@ Measured with `scripts/13-vs-reference.py`, which reproduces the workload of
 [snailbrainx/qwen4-35b-sm80](https://github.com/snailbrainx/qwen4-35b-sm80) so the numbers land in its table:
 `lists` = "count from 1 to 200", `code` = one Python task, `prose` = explain a hash map, 400 tokens each,
 temperature 0, thinking off; **whole** includes TTFT, **stream** is after the first token. One CMP 170HX at
-**200 W**, official FP8 weights, 262k ctx, `max-num-seqs 8`, vision on.
+**300 W**, official FP8 weights, 262k ctx, `max-num-seqs 8`, vision on.
 
 | Round | MoE backend | Drafter | KV | 1u lists / code / prose (whole) | 8u lists / code / prose | prefill 8k / 32k | TPOT | accept_len |
 |---|---|---|---|---:|---:|---:|---:|---:|
@@ -128,6 +128,11 @@ temperature 0, thinking off; **whole** includes TTFT, **stream** is after the fi
 | B | **humming** | MTP ×2 | fp8 | 209 / 217 / 215 | 1286 / 1172 / 1093 | **16,536 / 17,382** | 4.37 ms | 2.43 |
 | C | humming | **DFlash2 ×7** | fp8 | 390 / 440 / 315 | 2429 / 1884 / 1272 | 16,774 / 17,740 | 3.29 ms | 3.65 |
 | **D** | humming | **DFlash2 ×7** | **bf16** | **543 / 499 / 308** | **2503 / 2088 / 1251** | 16,766 / 16,263 | **3.07 ms** | **3.68** |
+
+**Power caveat:** these four rounds ran at a **300 W** cap (`nvidia-smi -q -d POWER` reports `Current Power Limit: 300 W`;
+the card's default is 250 W), while the reference repo's FP8 rows are at **180 W**. Most of the prefill advantage
+(16.8k vs 11.7k) is that extra budget — locally, 200 W -> 250 W alone buys ~+23 % prefill. Decode is bandwidth-bound and
+barely moves with the cap, so the decode comparison stands; for a strict comparison, re-run with the cap set to 180 W.
 
 What each step bought, on the fixed `12-spec-bench.py` set (separate from the table above):
 

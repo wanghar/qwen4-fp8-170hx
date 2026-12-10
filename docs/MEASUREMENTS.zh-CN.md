@@ -110,7 +110,7 @@ python scripts/12-spec-bench.py --tag mtp3
 用 `scripts/13-vs-reference.py` 测，它复刻了
 [snailbrainx/qwen4-35b-sm80](https://github.com/snailbrainx/qwen4-35b-sm80) 的负载口径，所以数字能直接落进它的表：
 `lists` = "从 1 数到 200"、`code` = 一个 Python 任务、`prose` = 解释哈希表，各 400 token、temperature 0、
-thinking off；**whole** 含 TTFT，**stream** 只算首 token 之后。单卡 CMP 170HX，**200 W**，官方 FP8 权重，262k 上下文，
+thinking off；**whole** 含 TTFT，**stream** 只算首 token 之后。单卡 CMP 170HX，**300 W**，官方 FP8 权重，262k 上下文，
 `max-num-seqs 8`，vision 开。
 
 | 轮次 | MoE 后端 | 草稿 | KV | 1u lists / code / prose（whole） | 8u lists / code / prose | prefill 8k / 32k | TPOT | accept_len |
@@ -119,6 +119,11 @@ thinking off；**whole** 含 TTFT，**stream** 只算首 token 之后。单卡 C
 | B | **humming** | MTP ×2 | fp8 | 209 / 217 / 215 | 1286 / 1172 / 1093 | **16,536 / 17,382** | 4.37 ms | 2.43 |
 | C | humming | **DFlash2 ×7** | fp8 | 390 / 440 / 315 | 2429 / 1884 / 1272 | 16,774 / 17,740 | 3.29 ms | 3.65 |
 | **D** | humming | **DFlash2 ×7** | **bf16** | **543 / 499 / 308** | **2503 / 2088 / 1251** | 16,766 / 16,263 | **3.07 ms** | **3.68** |
+
+**功耗口径注意**：这四轮是 **300 W**（`nvidia-smi -q -d POWER` 实测 `Current Power Limit: 300 W`，默认 250 W），
+而参考仓库的 FP8 行是 **180 W**。prefill 的优势（16.8k vs 11.7k）大部分来自多出来的功耗预算——本机光是从
+200 W 提到 250 W，prefill 就 +23%。decode 是带宽瓶颈、对功耗不敏感，所以 decode 的对比基本成立；
+要严格对齐就把墙设到 180 W 再测一轮。
 
 每一步各自买到什么（用另一套固定负载 `12-spec-bench.py` 交叉验证）：
 
