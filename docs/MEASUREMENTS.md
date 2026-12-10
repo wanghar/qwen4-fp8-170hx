@@ -88,25 +88,31 @@ Prefix caching is a real win in production: a 137k prompt served a second time h
 
 ## 3.2 Speculative width (`num_speculative_tokens`) — MTP 2 vs 3
 
-Measured with `scripts/12-spec-bench.py` (greedy, fixed 3-prompt set, fresh nonce per request so
-`cached_tokens=0`), same instance settings otherwise (`fp8` weights, `fp8_e4m3` KV, 262k ctx, 200 W cap):
+Measured with `scripts/12-spec-bench.py`: greedy decoding, a fixed 3-prompt workload, a fresh nonce
+per request so `cached_tokens=0`. Everything else identical (`fp8` weights, `fp8_e4m3` KV, 262k ctx,
+200 W power cap, `sm` clock ~1140–1410 MHz during the runs).
 
-| Width | accept_len | accept_rate | TPOT | decode | verdict |
-|---|---|---|---|---|---|
-| **2** (default) | **2.476** | 73.8 % | **4.08 ms** | **245 tok/s** | ✅ keep |
-| 3 | 2.468 | 48.9 % | 4.98 ms | 201 tok/s | ❌ 22 % slower |
+| Width | accept_len | TPOT (5 / 1 samples) | decode | verdict |
+|---|---|---|---|---|
+| **2** (default) | 2.40 – 2.48 | 4.08, 4.34, 4.57, 4.57, 4.57 ms | 219 – 245 tok/s | ✅ keep |
+| 3 | 2.468 | 4.98 ms | 201 tok/s | ❌ no gain |
 
-Widening MTP from 2 to 3 forwards the MTP layer a third time per step, but the extra draft token is
-almost never accepted, so the acceptance length does not move (2.476 -> 2.468) while the per-step
-cost grows. **Width 2 is the optimum here**; widening to 4 can only be worse. Tune with:
+Widening MTP from 2 to 3 forwards the MTP layer a third time on every step, but the extra draft token
+is almost never accepted, so the acceptance length stays put (2.40–2.48 → 2.468) while the per-step
+cost rises. **Width 2 is the optimum here** and widening to 4 can only be worse.
+
+Caveat on the magnitude: this workload is 3 prompts × 256 tokens, and repeated MTP/2 runs spread over
+4.08–4.57 ms (≈ 12 %), so treat the gap to width 3 (typically 4.57 → 4.98 ms, ≈ 9 %) as directional,
+not precise. For anything important, run the harness several times and compare medians.
 
 ```bash
-SPECTOK=3 bash scripts/04-serve.sh     # experiment (then revert with plain `bash scripts/04-serve.sh`)
+SPECTOK=3 bash scripts/04-serve.sh     # experiment; revert with plain `bash scripts/04-serve.sh`
 python scripts/12-spec-bench.py --tag mtp3
 ```
 
-Report acceptance numbers together with the power cap and the speculative width — `accept_rate`
-alone is misleading, because a wider window mechanically lowers it at the same `accept_len`.
+Always report acceptance numbers together with the power cap **and** the speculative width:
+a wider window mechanically lowers `accept_rate` at the same `accept_len`, so `accept_rate` alone
+invites the wrong conclusion.
 
 ## 4. Comparison with the reference implementation
 
