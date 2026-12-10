@@ -27,7 +27,8 @@ KV="${KV:-auto}"              # auto(=bf16，默认) | fp8_e4m3 | bf16 —— �
 MTP="${MTP:-mtp}"             # mtp | none  (vLLM 的 MTP 投机解码头)
 SPECTOK="${SPECTOK:-2}"
 MOE="${MOE:-humming}"         # humming(默认，prefill +6~8%) | auto | marlin | default：sm_80 FP8 MoE 后端
-DRAFT="${DRAFT:-/media/hw/数据/models/Qwen4-35B-A3B-Dflash2}"  # 默认 DFlash2 草稿；DRAFT= 退回 MTP
+DRAFT="${DRAFT-/media/hw/数据/models/Qwen4-35B-A3B-Dflash2}"  # 默认 DFlash2 草稿；显式 DRAFT= （空值）退回 MTP。
+                              # 注意用 ${DRAFT-…} 而非 ${DRAFT:-…}：只有"未设置"才取默认，空值表示关闭
 DFLASH_TOK="${DFLASH_TOK:-7}" # DFlash2 每步草稿 token 数
 VISION="${VISION:-on}"        # on = 加载 vision 权重（支持图像输入，DSH read_image 需要）；off = 纯文本（--language-model-only，省显存）
 CORS="${CORS:-on}"            # on = --allowed-origins '["*"]'：浏览器测速工具（本地大模型推理速度测试工具.html）需要跨域访问；
