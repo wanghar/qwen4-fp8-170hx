@@ -86,6 +86,28 @@ Do it properly: use unique content each round (`06-prefill-probe.py` salts with 
 Prefix caching is a real win in production: a 137k prompt served a second time has a TTFT of
 **0.80 s**. Exclude it when benchmarking, exploit it in production.
 
+## 3.2 Speculative width (`num_speculative_tokens`) — MTP 2 vs 3
+
+Measured with `scripts/12-spec-bench.py` (greedy, fixed 3-prompt set, fresh nonce per request so
+`cached_tokens=0`), same instance settings otherwise (`fp8` weights, `fp8_e4m3` KV, 262k ctx, 200 W cap):
+
+| Width | accept_len | accept_rate | TPOT | decode | verdict |
+|---|---|---|---|---|---|
+| **2** (default) | **2.476** | 73.8 % | **4.08 ms** | **245 tok/s** | ✅ keep |
+| 3 | 2.468 | 48.9 % | 4.98 ms | 201 tok/s | ❌ 22 % slower |
+
+Widening MTP from 2 to 3 forwards the MTP layer a third time per step, but the extra draft token is
+almost never accepted, so the acceptance length does not move (2.476 -> 2.468) while the per-step
+cost grows. **Width 2 is the optimum here**; widening to 4 can only be worse. Tune with:
+
+```bash
+SPECTOK=3 bash scripts/04-serve.sh     # experiment (then revert with plain `bash scripts/04-serve.sh`)
+python scripts/12-spec-bench.py --tag mtp3
+```
+
+Report acceptance numbers together with the power cap and the speculative width — `accept_rate`
+alone is misleading, because a wider window mechanically lowers it at the same `accept_len`.
+
 ## 4. Comparison with the reference implementation
 
 | Source | 8k | 32k | 65k | 131k |

@@ -292,6 +292,7 @@ qwen4-fp8-170hx/
 │   ├── 09-dashboard.sh       # 面板启停
 │   ├── 10-log-parity.py      # 日志格式逐字段自检
 │   ├── 11-power-profile.py   # 一张表打印 功耗墙 + 时钟 + prefill + TPOT
+│   ├── 12-spec-bench.py      # 指定投机宽度下的接受长度 + TPOT
 │   ├── 99-stop.sh            # 停服 + 等显存释放
 │   └── 98-teardown.sh        # 完整回滚（停 + 删目录）
 ├── docs/

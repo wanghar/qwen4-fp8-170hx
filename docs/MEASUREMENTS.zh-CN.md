@@ -80,6 +80,28 @@ python scripts/11-power-profile.py --quick
 
 prefix cache 本身是真实收益：137k 提示词二次访问 TTFT **0.80 s**。测吞吐要排除它，实际使用要利用它。
 
+## 3.2 投机宽度（`num_speculative_tokens`）—— MTP 2 vs 3
+
+用 `scripts/12-spec-bench.py` 测得（贪心解码、固定 3 条负载、每请求带随机 nonce 保证 `cached_tokens=0`），
+其余配置完全一致（`fp8` 权重、`fp8_e4m3` KV、262k 上下文、200 W 功耗上限）：
+
+| 宽度 | accept_len | accept_rate | TPOT | 解码 | 结论 |
+|---|---|---|---|---|---|
+| **2**（默认） | **2.476** | 73.8 % | **4.08 ms** | **245 tok/s** | ✅ 保持 |
+| 3 | 2.468 | 48.9 % | 4.98 ms | 201 tok/s | ❌ 慢 22% |
+
+MTP 宽度从 2 加到 3 会让 MTP 层每步多跑一遍前向，但多出来的那个草稿 token 几乎不被接受，
+所以接受长度基本不动（2.476 → 2.468），而每步成本上升。**宽度 2 就是这套配置的最优点**，
+加到 4 只会更差。调参方式：
+
+```bash
+SPECTOK=3 bash scripts/04-serve.sh     # 试验（恢复只需 bash scripts/04-serve.sh 不带变量）
+python scripts/12-spec-bench.py --tag mtp3
+```
+
+报接受率时必须同时报**功耗上限**和**投机宽度**：宽度变大会机械性压低 accept_rate，
+而 accept_len 可能几乎不变，只看 accept_rate 会得出错误结论。
+
 ## 4. 与参考实现的对比
 
 | 来源 | 8k | 32k | 65k | 131k |
