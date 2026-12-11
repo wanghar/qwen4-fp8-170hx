@@ -25,6 +25,32 @@ bash scripts/01-install.sh
 ps -eo pid,cmd | awk -v p="boo""tstrap/bin/uv" '$0 ~ p {print $1}' | xargs -r kill
 ```
 
+## 权重盘没挂上
+
+启动时报 `HFValidationError: Repo id must be in the form 'repo_name' or 'namespace/repo_name'`，通常不是模型路径写错，
+而是权重盘掉了：路径变成不存在的目录，vLLM 就把它当成 Hugging Face 仓库 id 去解析。
+
+`udisks` 挂出来的挂载是**临时的**：不属于任何 unit、开机不会自动恢复，任何一次 udisks 卸载或会话退出都会把它带走。
+正确做法是交给 **fstab + systemd automount**：
+
+```
+# /etc/fstab
+UUID=<卷的 UUID> /media/hw/数据 ntfs3 nofail,uid=1000,gid=1000,umask=0022,iocharset=utf8,acl,x-systemd.automount,x-systemd.device-timeout=10 0 0
+```
+
+`x-systemd.automount` 会生成 `.automount` 单元，由 `local-fs.target` 在开机时拉起，**第一次访问该目录时才真正 mount**；
+`nofail` 保证盘慢或盘坏不会卡住开机。`systemctl daemon-reload` 之后，`sudo mount /media/hw/数据`（或者直接读那个目录）就够了。
+
+如果被拒绝挂载，多半是 NTFS 卷脏了（Windows 快速启动 / 非正常关机）。清一下：
+
+```bash
+sudo ntfsfix -d /dev/disk/by-uuid/<卷的 UUID>
+sudo mount /media/hw/数据
+```
+
+`scripts/00-mount-model.sh` 把这套兜底串起来了：systemd automount → `sudo mount`（rw，再 ro）→ `ntfsfix -d` →
+`udisksctl mount` → 模型在别的卷上就建软链 → 都不行则打印命令并非零退出。
+
 ## 启动期
 
 ### 报 `HFValidationError: Repo id must be in the form 'repo_name' or 'namespace/repo_name': '/data/models/...'`
