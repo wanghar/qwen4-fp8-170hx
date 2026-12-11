@@ -23,6 +23,33 @@ Fix: kill by pid, or split the pattern:
 ps -eo pid,cmd | awk -v p="boo""tstrap/bin/uv" '$0 ~ p {print $1}' | xargs -r kill
 ```
 
+## The weights volume is not mounted
+
+`HFValidationError: Repo id must be in the form 'repo_name' or 'namespace/repo_name'` at startup usually means the
+weights disk disappeared: vLLM fell back to treating the path as a Hugging Face repo id.
+
+A mount made by `udisks` is *transient* — it belongs to no unit, it is not restored at boot, and any udisks unmount or
+session teardown drops it. Manage the disk with **fstab + systemd automount** instead:
+
+```
+# /etc/fstab
+UUID=<volume-uuid> /media/hw/数据 ntfs3 nofail,uid=1000,gid=1000,umask=0022,iocharset=utf8,acl,x-systemd.automount,x-systemd.device-timeout=10 0 0
+```
+
+`x-systemd.automount` generates a `.automount` unit that is pulled in by `local-fs.target` and mounts the filesystem on
+first access; `nofail` keeps a slow or dead disk from blocking boot. After `systemctl daemon-reload`, a plain
+`sudo mount /media/hw/数据` (or just reading the directory) is enough.
+
+If the mount is refused, the NTFS volume is probably dirty (Windows Fast Startup, or an unclean shutdown). Clear it:
+
+```bash
+sudo ntfsfix -d /dev/disk/by-uuid/<volume-uuid>
+sudo mount /media/hw/数据
+```
+
+`scripts/00-mount-model.sh` chains these fallbacks automatically: systemd automount -> `sudo mount` (rw, then ro) ->
+`ntfsfix -d` -> `udisksctl mount` -> symlink if the model lives on another volume -> a printed command and a non-zero exit.
+
 ## During startup
 
 ### `HFValidationError: Repo id must be in the form 'repo_name' or 'namespace/repo_name': '/data/models/...'`
